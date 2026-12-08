@@ -1,5 +1,8 @@
 import { type Producto, soles } from "./catalogo";
 
+const botonCantidad =
+  "grid size-11 place-items-center lg:size-8 rounded-md border border-line text-lg leading-none hover:border-ink";
+
 export function Carrito({
   productos,
   cantidades,
@@ -18,24 +21,67 @@ export function Carrito({
   );
 
   return (
-    <section aria-label="Carrito">
-      <h2>Carrito</h2>
-      <ul>
-        {enCarrito.map((producto) => (
-          <li key={producto.id}>
-            {producto.nombre} ·{" "}
-            <button aria-label="Quitar uno" onClick={() => onQuitar(producto.id)}>
-              −
-            </button>{" "}
-            Cantidad: {cantidades[producto.id]}{" "}
-            <button aria-label="Sumar uno" onClick={() => onSumar(producto.id)}>
-              +
-            </button>{" "}
-            · Subtotal: {soles(producto.precio_centimos * cantidades[producto.id])}
-          </li>
-        ))}
-      </ul>
-      <p>Total: {soles(total)}</p>
-    </section>
+    <>
+      <section
+        id="carrito"
+        aria-label="Carrito"
+        className="mt-12 scroll-mt-6 border-t border-line pt-6 lg:sticky lg:top-10 lg:mt-0 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8"
+      >
+        <h2 className="text-lg font-semibold">Carrito</h2>
+        {enCarrito.length === 0 ? (
+          <p className="mt-2 text-sm text-muted">
+            Está vacío. Toca Agregar en un producto para sumarlo aquí.
+          </p>
+        ) : (
+          <>
+            <ul className="mt-4 divide-y divide-line">
+              {enCarrito.map((producto) => (
+                <li key={producto.id} className="py-4">
+                  <p className="font-medium leading-snug">{producto.nombre}</p>
+                  <div className="mt-2 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <button
+                        aria-label="Quitar uno"
+                        onClick={() => onQuitar(producto.id)}
+                        className={botonCantidad}
+                      >
+                        −
+                      </button>
+                      <span className="min-w-4 text-center tabular-nums">
+                        <span className="sr-only">Cantidad: </span>
+                        {cantidades[producto.id]}
+                      </span>
+                      <button
+                        aria-label="Sumar uno"
+                        onClick={() => onSumar(producto.id)}
+                        className={botonCantidad}
+                      >
+                        +
+                      </button>
+                    </div>
+                    <span className="tabular-nums">
+                      <span className="sr-only">Subtotal: </span>
+                      {soles(producto.precio_centimos * cantidades[producto.id])}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 flex justify-between border-t border-ink pt-4 text-lg font-semibold">
+              <span>Total:</span> <span className="tabular-nums">{soles(total)}</span>
+            </p>
+          </>
+        )}
+      </section>
+      {enCarrito.length > 0 && (
+        <a
+          href="#carrito"
+          className="fixed inset-x-0 bottom-0 flex items-center justify-between border-t border-line bg-white px-4 py-4 font-semibold lg:hidden"
+        >
+          <span>Ver carrito</span>
+          <span className="tabular-nums">{soles(total)}</span>
+        </a>
+      )}
+    </>
   );
 }

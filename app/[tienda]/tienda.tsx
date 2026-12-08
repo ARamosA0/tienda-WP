@@ -16,7 +16,7 @@ export function Tienda({ productos }: { productos: Producto[] }) {
   }
 
   return (
-    <>
+    <div className="lg:grid lg:grid-cols-[1fr_20rem] lg:items-start lg:gap-12">
       <Catalogo productos={productos} onAgregar={sumarUno} />
       <Carrito
         productos={productos}
@@ -24,6 +24,6 @@ export function Tienda({ productos }: { productos: Producto[] }) {
         onSumar={sumarUno}
         onQuitar={quitarUno}
       />
-    </>
+    </div>
   );
 }

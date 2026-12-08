@@ -11,8 +11,8 @@ type Params = Promise<{ tienda: string }>;
 
 export default function CatalogoPage({ params }: { params: Params }) {
   return (
-    <main>
-      <Suspense fallback={<p>Cargando productos…</p>}>
+    <main className="mx-auto w-full max-w-6xl px-4 pt-6 pb-28 sm:px-6 lg:py-10">
+      <Suspense fallback={<p className="text-muted">Cargando productos…</p>}>
         <Productos params={params} />
       </Suspense>
     </main>
