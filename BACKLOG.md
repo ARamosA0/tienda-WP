@@ -1,0 +1,34 @@
+# Backlog
+
+Contexto, reglas de negocio y decisiones: [CLAUDE.md](CLAUDE.md).
+
+## Fase 1: vender
+
+- [x] 1. Como equipo, quiero definir el stack, para construir sobre una base acordada.
+- [ ] 2. Como cliente, quiero ver el catálogo de una tienda, armar un carrito y enviarlo por WhatsApp con un botón, para hacer mi pedido. Requiere: #1
+- [ ] 3. Como dueño, quiero registrarme con correo y contraseña y crear mi tienda con su link y su número de WhatsApp, para recibir pedidos de mis clientes. Requiere: #2
+- [ ] 4. Como dueño, quiero agregar, editar y quitar productos con foto, descripción y precio, para mantener mi catálogo al día. Requiere: #3
+- [ ] 5. Como dueño, quiero definir variantes de un producto, para que el cliente elija la que quiere al agregarla al carrito. Requiere: #4
+- [ ] 6. Como dueño, quiero agrupar mis productos en categorías, para que el cliente navegue y filtre el catálogo por ellas. Requiere: #4
+- [ ] 7. Como dueño, quiero poner descuentos en porcentaje o monto fijo, con fechas opcionales, a un producto o a una categoría, para que el cliente vea el precio rebajado en el catálogo y en el carrito. Requiere: #6
+- [ ] 8. Como dueño, quiero conectar mi número de WhatsApp a la plataforma, para que mi tienda responda en automático. Requiere: #3
+- [ ] 9. Como cliente, quiero recibir una respuesta automática al enviar mi carrito, para saber que la tienda recibió mi pedido. Requiere: #8
+- [ ] 10. Como dueño, quiero ver los pedidos de mi tienda y cambiar su estado, incluido cancelado, para darles seguimiento. Requiere: #9
+- [ ] 11. Como dueño, quiero elegir qué tipos de envío ofrezco, con su costo fijo y si se suma al pedido, para que el cliente escoja uno con botones en el chat. Requiere: #9
+- [ ] 12. Como cliente, quiero llenar mis datos de envío en un formulario dentro del chat, para que la tienda sepa a quién y dónde entregar. Requiere: #11
+- [ ] 13. Como dueño, quiero conectar mi cuenta de Mercado Pago, para que el chat le envíe al cliente un botón de pago y el pedido pase solo a pagado. Requiere: #10
+- [ ] 14. Como dueño, quiero guardar mis datos para el pago manual (Yape, Plin o cuenta bancaria), para que el chat se los envíe al cliente y yo vea su comprobante adjunto al pedido. Requiere: #10
+- [ ] 15. Como dueño, quiero elegir si mis conversaciones siguen en automático o las atiendo a mano desde mi app de WhatsApp Business, para intervenir cuando haga falta. Requiere: #9
+
+## Fase 2: stock, planes y administración
+
+- [ ] 16. Como dueño, quiero llevar el stock por variante en los productos que lo necesiten, para que se reserve al llegar cada pedido, vuelva si el pedido se cancela y el catálogo muestre lo agotado. Requiere: #5, #10
+- [ ] 17. Como dueño, quiero que los pedidos sin pagar se cancelen solos a las 48 horas, para que su stock vuelva al catálogo. Requiere: #16
+- [ ] 18. Como dueño, quiero entrar con mi cuenta de Google, para no depender de una contraseña. Requiere: #3
+- [ ] 19. Como dueño, quiero empezar con el plan gratuito (100 productos y 100 pedidos al mes) y ver cuánto me queda, para saber cuándo subir de plan. Requiere: #10
+- [ ] 20. Como dueño, quiero suscribirme al plan de S/ 30 o S/ 60 con cobro mensual por Mercado Pago, para tener más productos y pedidos ilimitados. Requiere: #19
+- [ ] 21. Como administrador, quiero ver y buscar todas las tiendas con su dueño, plan y estado, y crear otros administradores, para gestionar la plataforma. Requiere: #3
+- [ ] 22. Como administrador, quiero crear una tienda junto con la cuenta de su dueño, para dar de alta a quien lo necesite. Requiere: #21
+- [ ] 23. Como administrador, quiero deshabilitar y rehabilitar una tienda, para detener las cuentas que no deben operar. Requiere: #21
+- [ ] 24. Como administrador, quiero asignarle a una tienda un plan de cortesía, sin cobro, para darle más cupo cuando convenga. Requiere: #19, #21
+- [ ] 25. Como administrador, quiero crear cupones con un porcentaje de descuento durante cierto número de meses, para que los dueños paguen menos al suscribirse. Requiere: #20, #21
