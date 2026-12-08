@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Catalogo, type Producto } from "./catalogo";
 import { Carrito } from "./carrito";
 
-export function Tienda({ productos }: { productos: Producto[] }) {
+export function Tienda({ productos, whatsapp }: { productos: Producto[]; whatsapp: string }) {
   const [cantidades, setCantidades] = useState<Record<number, number>>({});
 
   function sumarUno(id: number) {
@@ -21,6 +21,7 @@ export function Tienda({ productos }: { productos: Producto[] }) {
       <Carrito
         productos={productos}
         cantidades={cantidades}
+        whatsapp={whatsapp}
         onSumar={sumarUno}
         onQuitar={quitarUno}
       />

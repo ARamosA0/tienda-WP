@@ -21,10 +21,12 @@ export default function CatalogoPage({ params }: { params: Params }) {
 
 async function Productos({ params }: { params: Params }) {
   const { tienda } = await params;
-  const { data: productos } = await supabase
-    .from("productos")
-    .select("id, nombre, descripcion, precio_centimos, foto_url, tiendas!inner(slug)")
-    .eq("tiendas.slug", tienda);
+  const { data } = await supabase
+    .from("tiendas")
+    .select("whatsapp, productos(id, nombre, descripcion, precio_centimos, foto_url)")
+    .eq("slug", tienda)
+    .order("id", { referencedTable: "productos" })
+    .maybeSingle();
 
-  return <Tienda productos={productos ?? []} />;
+  return <Tienda productos={data?.productos ?? []} whatsapp={data?.whatsapp ?? ""} />;
 }

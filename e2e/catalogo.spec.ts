@@ -133,3 +133,28 @@ test("el total suma los subtotales de todos los productos", async ({ page }) => 
 
   await expect(page.getByRole("region", { name: "Carrito" })).toContainText("Total: S/ 95.00");
 });
+
+test("el botón de WhatsApp apunta a wa.me con el número de la tienda y el mensaje acordado", async ({
+  page,
+}) => {
+  await page.goto("/tienda-demo");
+
+  const agregarPolo = page
+    .getByRole("article")
+    .filter({ hasText: "Polo negro" })
+    .getByRole("button", { name: "Agregar" });
+  await agregarPolo.click();
+  await agregarPolo.click();
+  await page
+    .getByRole("article")
+    .filter({ hasText: "Gorra" })
+    .getByRole("button", { name: "Agregar" })
+    .click();
+
+  const enlace = page.getByRole("link", { name: "Enviar pedido por WhatsApp" });
+  const url = new URL((await enlace.getAttribute("href"))!);
+  expect(url.origin + url.pathname).toBe("https://wa.me/51987654321");
+  expect(url.searchParams.get("text")).toBe(
+    "Hola, quiero hacer este pedido:\n- 2 x Polo negro: S/ 70.00\n- 1 x Gorra: S/ 25.00\nTotal: S/ 95.00",
+  );
+});

@@ -6,11 +6,13 @@ const botonCantidad =
 export function Carrito({
   productos,
   cantidades,
+  whatsapp,
   onSumar,
   onQuitar,
 }: {
   productos: Producto[];
   cantidades: Record<number, number>;
+  whatsapp: string;
   onSumar: (id: number) => void;
   onQuitar: (id: number) => void;
 }) {
@@ -19,6 +21,14 @@ export function Carrito({
     (suma, producto) => suma + producto.precio_centimos * cantidades[producto.id],
     0,
   );
+  const mensaje = [
+    "Hola, quiero hacer este pedido:",
+    ...enCarrito.map(
+      (producto) =>
+        `- ${cantidades[producto.id]} x ${producto.nombre}: ${soles(producto.precio_centimos * cantidades[producto.id])}`,
+    ),
+    `Total: ${soles(total)}`,
+  ].join("\n");
 
   return (
     <>
@@ -70,6 +80,12 @@ export function Carrito({
             <p className="mt-2 flex justify-between border-t border-ink pt-4 text-lg font-semibold">
               <span>Total:</span> <span className="tabular-nums">{soles(total)}</span>
             </p>
+            <a
+              href={`https://wa.me/${whatsapp.replace(/\D/g, "")}?text=${encodeURIComponent(mensaje)}`}
+              className="mt-6 flex h-12 items-center justify-center rounded-lg bg-accent font-semibold text-white hover:bg-accent/90"
+            >
+              Enviar pedido por WhatsApp
+            </a>
           </>
         )}
       </section>

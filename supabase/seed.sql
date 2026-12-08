@@ -2,7 +2,7 @@
 delete from public.tiendas where slug in ('tienda-demo', 'otra-tienda');
 
 with tienda as (
-  insert into public.tiendas (slug) values ('tienda-demo') returning id
+  insert into public.tiendas (slug, whatsapp) values ('tienda-demo', '+51987654321') returning id
 )
 insert into public.productos (tienda_id, nombre, descripcion, precio_centimos, foto_url)
 select tienda.id, v.nombre, v.descripcion, v.precio_centimos, v.foto_url
@@ -12,7 +12,7 @@ from tienda, (values
 ) as v (nombre, descripcion, precio_centimos, foto_url);
 
 with tienda as (
-  insert into public.tiendas (slug) values ('otra-tienda') returning id
+  insert into public.tiendas (slug, whatsapp) values ('otra-tienda', '+51912345678') returning id
 )
 insert into public.productos (tienda_id, nombre, descripcion, precio_centimos, foto_url)
 select tienda.id, 'Taza', 'Taza de cerámica', 1800, '/demo/producto.svg'
