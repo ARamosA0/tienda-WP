@@ -1,5 +1,5 @@
 -- Datos de ejemplo para desarrollo y pruebas. Se puede ejecutar varias veces.
-delete from public.tiendas where slug in ('tienda-demo', 'otra-tienda');
+delete from public.tiendas where slug in ('tienda-demo', 'otra-tienda', 'tienda-sin-whatsapp');
 
 with tienda as (
   insert into public.tiendas (slug, whatsapp) values ('tienda-demo', '+51987654321') returning id
@@ -16,4 +16,11 @@ with tienda as (
 )
 insert into public.productos (tienda_id, nombre, descripcion, precio_centimos, foto_url)
 select tienda.id, 'Taza', 'Taza de cerámica', 1800, '/demo/producto.svg'
+from tienda;
+
+with tienda as (
+  insert into public.tiendas (slug, whatsapp) values ('tienda-sin-whatsapp', null) returning id
+)
+insert into public.productos (tienda_id, nombre, descripcion, precio_centimos, foto_url)
+select tienda.id, 'Llavero', 'Llavero de metal', 900, '/demo/producto.svg'
 from tienda;

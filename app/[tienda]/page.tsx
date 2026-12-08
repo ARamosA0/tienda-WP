@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { notFound } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
 import { Tienda } from "./tienda";
 
@@ -21,12 +22,14 @@ export default function CatalogoPage({ params }: { params: Params }) {
 
 async function Productos({ params }: { params: Params }) {
   const { tienda } = await params;
-  const { data } = await supabase
-    .from("tiendas")
-    .select("whatsapp, productos(id, nombre, descripcion, precio_centimos, foto_url)")
-    .eq("slug", tienda)
-    .order("id", { referencedTable: "productos" })
-    .maybeSingle();
+  // Las tablas no se pueden leer con la clave pública (no hay directorio de
+  // tiendas): el catálogo se pide por slug a la función catalogo.
+  const { data, error } = await supabase.rpc("catalogo", { slug_tienda: tienda });
 
-  return <Tienda productos={data?.productos ?? []} whatsapp={data?.whatsapp ?? ""} />;
+  // Si Supabase falla no es que la tienda no exista: se lanza el error para
+  // que quede en el log y el cliente vea error.tsx, no "tienda no encontrada".
+  if (error) throw error;
+  if (!data) notFound();
+
+  return <Tienda productos={data.productos} whatsapp={data.whatsapp} />;
 }

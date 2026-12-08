@@ -22,6 +22,16 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 | Pagos | Mercado Pago | Pasarela elegida para el proyecto. |
 | WhatsApp | Plataforma de WhatsApp Business de Meta, con coexistencia | Permite el chat automático sin que el dueño deje su app. |
 
+## Convenciones del código
+
+- Los nombres del dominio van en español: tablas, columnas y componentes (`tiendas`, `precio_centimos`, `Carrito`).
+- Los precios se guardan en céntimos, como números enteros.
+- Next.js 16.5 tiene `cacheComponents` activo: los datos que cambian en cada visita se leen dentro de `<Suspense>`, con un texto de carga.
+- Antes de usar una API de Next.js, revisa `node_modules/next/dist/docs/` (ver [AGENTS.md](AGENTS.md)): esta versión es más nueva que lo que el modelo conoce.
+- El diseño se piensa primero para celular. Las pruebas e2e corren en computadora y en celular (Pixel 7).
+- Supabase se usa en la nube, no en local: los comandos del CLI llevan `--remote` (por ejemplo, `npx supabase db push --remote`).
+- Para recargar los datos de ejemplo: `npx supabase db query --remote -f supabase/seed.sql`. `db push --include-seed` no los recarga.
+
 ## Decisiones caras de cambiar
 
 - **Varias tiendas**, cada una con su link propio dentro de la plataforma.

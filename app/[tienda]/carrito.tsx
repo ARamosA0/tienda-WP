@@ -12,7 +12,8 @@ export function Carrito({
 }: {
   productos: Producto[];
   cantidades: Record<number, number>;
-  whatsapp: string;
+  // null mientras la tienda no tenga número: el pedido no se puede enviar.
+  whatsapp: string | null;
   onSumar: (id: number) => void;
   onQuitar: (id: number) => void;
 }) {
@@ -80,12 +81,18 @@ export function Carrito({
             <p className="mt-2 flex justify-between border-t border-ink pt-4 text-lg font-semibold">
               <span>Total:</span> <span className="tabular-nums">{soles(total)}</span>
             </p>
-            <a
-              href={`https://wa.me/${whatsapp.replace(/\D/g, "")}?text=${encodeURIComponent(mensaje)}`}
-              className="mt-6 flex h-12 items-center justify-center rounded-lg bg-accent font-semibold text-white hover:bg-accent/90"
-            >
-              Enviar pedido por WhatsApp
-            </a>
+            {whatsapp ? (
+              <a
+                href={`https://wa.me/${whatsapp.replace(/\D/g, "")}?text=${encodeURIComponent(mensaje)}`}
+                className="mt-6 flex h-12 items-center justify-center rounded-lg bg-accent font-semibold text-white hover:bg-accent/90"
+              >
+                Enviar pedido por WhatsApp
+              </a>
+            ) : (
+              <p className="mt-6 rounded-lg border border-line px-4 py-3 text-center text-sm text-muted">
+                La tienda no está recibiendo pedidos por ahora.
+              </p>
+            )}
           </>
         )}
       </section>

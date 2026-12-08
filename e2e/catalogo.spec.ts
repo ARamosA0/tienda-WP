@@ -158,3 +158,24 @@ test("el botón de WhatsApp apunta a wa.me con el número de la tienda y el mens
     "Hola, quiero hacer este pedido:\n- 2 x Polo negro: S/ 70.00\n- 1 x Gorra: S/ 25.00\nTotal: S/ 95.00",
   );
 });
+
+test("un link de tienda que no existe muestra 'tienda no encontrada'", async ({ page }) => {
+  await page.goto("/tienda-que-no-existe");
+
+  await expect(page.getByRole("heading", { name: "Tienda no encontrada" })).toBeVisible();
+  await expect(page.getByText("Revisa el link que te compartieron.")).toBeVisible();
+});
+
+test("una tienda sin número de WhatsApp no deja enviar el pedido", async ({ page }) => {
+  await page.goto("/tienda-sin-whatsapp");
+
+  await page
+    .getByRole("article")
+    .filter({ hasText: "Llavero" })
+    .getByRole("button", { name: "Agregar" })
+    .click();
+
+  const carrito = page.getByRole("region", { name: "Carrito" });
+  await expect(carrito.getByText("La tienda no está recibiendo pedidos por ahora.")).toBeVisible();
+  await expect(carrito.getByRole("link", { name: "Enviar pedido por WhatsApp" })).toHaveCount(0);
+});
