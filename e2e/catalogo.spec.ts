@@ -13,3 +13,123 @@ test("muestra los productos de la tienda con foto, descripción y precio", async
   await expect(gorra.getByText("Gorra bordada")).toBeVisible();
   await expect(gorra.getByText("S/ 25.00")).toBeVisible();
 });
+
+test("el catálogo de una tienda no muestra productos de otra tienda", async ({ page }) => {
+  await page.goto("/otra-tienda");
+
+  await expect(page.getByRole("article").filter({ hasText: "Taza" })).toBeVisible();
+  await expect(page.getByText("Polo negro")).toHaveCount(0);
+  await expect(page.getByText("Gorra")).toHaveCount(0);
+});
+
+test("agregar un producto lo muestra en el carrito con cantidad 1 y su subtotal", async ({ page }) => {
+  await page.goto("/tienda-demo");
+
+  await page
+    .getByRole("article")
+    .filter({ hasText: "Polo negro" })
+    .getByRole("button", { name: "Agregar" })
+    .click();
+
+  const linea = page
+    .getByRole("region", { name: "Carrito" })
+    .getByRole("listitem")
+    .filter({ hasText: "Polo negro" });
+  await expect(linea).toContainText("Cantidad: 1");
+  await expect(linea).toContainText("Subtotal: S/ 35.00");
+});
+
+test("tocar Agregar en un producto que ya está en el carrito suma uno más", async ({ page }) => {
+  await page.goto("/tienda-demo");
+
+  const agregar = page
+    .getByRole("article")
+    .filter({ hasText: "Polo negro" })
+    .getByRole("button", { name: "Agregar" });
+  await agregar.click();
+  await agregar.click();
+
+  const linea = page
+    .getByRole("region", { name: "Carrito" })
+    .getByRole("listitem")
+    .filter({ hasText: "Polo negro" });
+  await expect(linea).toContainText("Cantidad: 2");
+  await expect(linea).toContainText("Subtotal: S/ 70.00");
+});
+
+test("el botón + sube la cantidad y el subtotal", async ({ page }) => {
+  await page.goto("/tienda-demo");
+
+  await page
+    .getByRole("article")
+    .filter({ hasText: "Polo negro" })
+    .getByRole("button", { name: "Agregar" })
+    .click();
+
+  const linea = page
+    .getByRole("region", { name: "Carrito" })
+    .getByRole("listitem")
+    .filter({ hasText: "Polo negro" });
+  await linea.getByRole("button", { name: "Sumar uno" }).click();
+
+  await expect(linea).toContainText("Cantidad: 2");
+  await expect(linea).toContainText("Subtotal: S/ 70.00");
+});
+
+test("el botón − baja la cantidad y el subtotal", async ({ page }) => {
+  await page.goto("/tienda-demo");
+
+  const agregar = page
+    .getByRole("article")
+    .filter({ hasText: "Polo negro" })
+    .getByRole("button", { name: "Agregar" });
+  await agregar.click();
+  await agregar.click();
+
+  const linea = page
+    .getByRole("region", { name: "Carrito" })
+    .getByRole("listitem")
+    .filter({ hasText: "Polo negro" });
+  await expect(linea).toContainText("Cantidad: 2");
+  await linea.getByRole("button", { name: "Quitar uno" }).click();
+
+  await expect(linea).toContainText("Cantidad: 1");
+  await expect(linea).toContainText("Subtotal: S/ 35.00");
+});
+
+test("el botón − con cantidad 1 saca el producto del carrito", async ({ page }) => {
+  await page.goto("/tienda-demo");
+
+  await page
+    .getByRole("article")
+    .filter({ hasText: "Polo negro" })
+    .getByRole("button", { name: "Agregar" })
+    .click();
+
+  const linea = page
+    .getByRole("region", { name: "Carrito" })
+    .getByRole("listitem")
+    .filter({ hasText: "Polo negro" });
+  await expect(linea).toContainText("Cantidad: 1");
+  await linea.getByRole("button", { name: "Quitar uno" }).click();
+
+  await expect(linea).toHaveCount(0);
+});
+
+test("el total suma los subtotales de todos los productos", async ({ page }) => {
+  await page.goto("/tienda-demo");
+
+  const agregarPolo = page
+    .getByRole("article")
+    .filter({ hasText: "Polo negro" })
+    .getByRole("button", { name: "Agregar" });
+  await agregarPolo.click();
+  await agregarPolo.click();
+  await page
+    .getByRole("article")
+    .filter({ hasText: "Gorra" })
+    .getByRole("button", { name: "Agregar" })
+    .click();
+
+  await expect(page.getByRole("region", { name: "Carrito" })).toContainText("Total: S/ 95.00");
+});
