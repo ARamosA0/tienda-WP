@@ -5,7 +5,7 @@ Contexto, reglas de negocio y decisiones: [CLAUDE.md](CLAUDE.md).
 ## Fase 1: vender
 
 - [x] 1. Como equipo, quiero definir el stack, para construir sobre una base acordada.
-- [ ] 2. Como cliente, quiero ver el catálogo de una tienda, armar un carrito y enviarlo por WhatsApp con un botón, para hacer mi pedido. Requiere: #1
+- [x] 2. Como cliente, quiero ver el catálogo de una tienda, armar un carrito y enviarlo por WhatsApp con un botón, para hacer mi pedido. Requiere: #1
 - [ ] 3. Como dueño, quiero registrarme con correo y contraseña y crear mi tienda con su link y su número de WhatsApp, para recibir pedidos de mis clientes. Requiere: #2
 - [ ] 4. Como dueño, quiero agregar, editar y quitar productos con foto, descripción y precio, para mantener mi catálogo al día. Requiere: #3
 - [ ] 5. Como dueño, quiero definir variantes de un producto, para que el cliente elija la que quiere al agregarla al carrito. Requiere: #4
