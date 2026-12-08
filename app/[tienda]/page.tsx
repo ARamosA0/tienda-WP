@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { createClient } from "@supabase/supabase-js";
-import { Catalogo } from "./catalogo";
+import { Tienda } from "./tienda";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -26,5 +26,5 @@ async function Productos({ params }: { params: Params }) {
     .select("id, nombre, descripcion, precio_centimos, foto_url, tiendas!inner(slug)")
     .eq("tiendas.slug", tienda);
 
-  return <Catalogo productos={productos ?? []} />;
+  return <Tienda productos={productos ?? []} />;
 }
