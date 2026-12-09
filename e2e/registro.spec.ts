@@ -1,38 +1,14 @@
 import { test, expect, type Page } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
-
-// La clave secreta solo se usa aquí, para preparar datos y borrar las cuentas
-// que crean las pruebas. Al borrar la cuenta se borra también su tienda.
-const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SECRET_KEY!);
-
-const CLAVE = "clave-de-prueba-123";
-const correosCreados: string[] = [];
-
-function correoNuevo() {
-  const correo = `dueno-${crypto.randomUUID()}@example.com`;
-  correosCreados.push(correo);
-  return correo;
-}
-
-function linkNuevo() {
-  return `prueba-${crypto.randomUUID().slice(0, 8)}`;
-}
-
-// Cada número de WhatsApp es de una sola tienda: cada corrida usa uno nuevo.
-function whatsappNuevo() {
-  return `9${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
-}
-
-// Crea una cuenta lista para entrar, sin pasar por el formulario de registro.
-async function crearCuenta() {
-  const { data, error } = await admin.auth.admin.createUser({
-    email: correoNuevo(),
-    password: CLAVE,
-    email_confirm: true,
-  });
-  if (error) throw error;
-  return data.user;
-}
+import {
+  admin,
+  borrarCuentasCreadas,
+  CLAVE,
+  correoNuevo,
+  crearCuenta,
+  linkNuevo,
+  whatsappNuevo,
+} from "./ayudantes";
 
 async function registrarDueno(page: Page) {
   await page.goto("/registro");
@@ -48,14 +24,7 @@ async function enviarTienda(page: Page, link: string, whatsapp: string) {
   await page.getByRole("button", { name: "Crear tienda" }).click();
 }
 
-test.afterEach(async () => {
-  // shortcut: lee solo las primeras 1000 cuentas, alcanza mientras el proyecto sea de desarrollo.
-  const { data, error } = await admin.auth.admin.listUsers({ perPage: 1000 });
-  if (error) throw error;
-  for (const usuario of data.users.filter((u) => correosCreados.includes(u.email!))) {
-    await admin.auth.admin.deleteUser(usuario.id);
-  }
-});
+test.afterEach(borrarCuentasCreadas);
 
 test("un dueño nuevo se registra con correo y contraseña y llega a 'Crea tu tienda'", async ({
   page,
