@@ -59,6 +59,7 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 
 - Producto: foto, descripción (ahí el dueño agrega más detalles) y precio. Tiene variantes y categoría.
 - El cliente navega y filtra el catálogo por categorías.
+- El dueño puede desactivar un producto: los clientes no lo ven en el catálogo, y el dueño lo ve en su panel como desactivado. Desactivar no es quitar: quitar un producto lo borra.
 
 ### Descuentos
 
@@ -123,7 +124,7 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 | S/ 30 | S/ 30 al mes | 500 | Ilimitadas |
 | S/ 60 | S/ 60 al mes | 900 | Ilimitadas, más funciones de IA por definir |
 
-- Un objeto es un producto; las variantes no suman. Una operación es un pedido que llega al chat, y el límite se reinicia cada mes.
+- Un objeto es un producto, activo o desactivado; las variantes no suman. Una operación es un pedido que llega al chat, y el límite se reinicia cada mes.
 - Todo dueño nuevo empieza en el plan gratuito.
 - Cuando una tienda gratuita llega a 100 pedidos en el mes, el botón del carrito se desactiva con el aviso "la tienda no está recibiendo pedidos por ahora". Sigue así hasta el mes siguiente o hasta que el dueño suba de plan, y el dueño ve un aviso en su panel.
 - Los planes de pago se cobran cada mes por Mercado Pago, con un cargo automático a la tarjeta del dueño. Este dinero sí es de la plataforma.
