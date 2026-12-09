@@ -26,6 +26,7 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 
 - Los nombres del dominio van en español: tablas, columnas y componentes (`tiendas`, `precio_centimos`, `Carrito`).
 - Los precios se guardan en céntimos, como números enteros.
+- Las validaciones viven en la base de datos, como restricciones con nombre (por ejemplo, `tiendas_slug_key`). La app solo traduce el nombre de la restricción a un mensaje para el usuario.
 - Next.js 16.5 tiene `cacheComponents` activo: los datos que cambian en cada visita se leen dentro de `<Suspense>`, con un texto de carga.
 - Antes de usar una API de Next.js, revisa `node_modules/next/dist/docs/` (ver [AGENTS.md](AGENTS.md)): esta versión es más nueva que lo que el modelo conoce.
 - El diseño se piensa primero para celular. Las pruebas e2e corren en computadora y en celular (Pixel 7).

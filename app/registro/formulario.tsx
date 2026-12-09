@@ -1,29 +1,22 @@
 "use client";
 
 import { useActionState } from "react";
+import { Campo } from "@/components/campo";
 import { registrarse } from "./acciones";
-
-const campo = "h-12 rounded-lg border border-line px-3 text-base font-normal focus:border-ink";
 
 export function FormularioRegistro() {
   const [error, accion] = useActionState(registrarse, null);
 
   return (
     <form action={accion} className="mt-8 flex flex-col gap-5">
-      <label className="flex flex-col gap-1.5 text-sm font-medium">
-        Correo
-        <input name="correo" type="email" required autoComplete="email" className={campo} />
-      </label>
-      <label className="flex flex-col gap-1.5 text-sm font-medium">
-        Contraseña
-        <input
-          name="contrasena"
-          type="password"
-          required
-          autoComplete="new-password"
-          className={campo}
-        />
-      </label>
+      <Campo etiqueta="Correo" name="correo" type="email" required autoComplete="email" />
+      <Campo
+        etiqueta="Contraseña"
+        name="contrasena"
+        type="password"
+        required
+        autoComplete="new-password"
+      />
       {error && (
         <p role="alert" className="text-sm text-red-700">
           {error}
