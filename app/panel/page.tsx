@@ -1,48 +1,68 @@
+import { Suspense } from "react";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { clienteSupabase } from "@/lib/supabase/server";
+import { FormularioTienda } from "./formulario";
 
-const campo = "h-12 rounded-lg border border-line px-3 text-base font-normal focus:border-ink";
-
-async function crearTienda(formulario: FormData) {
+async function salir() {
   "use server";
-  const slug = String(formulario.get("slug"));
   const supabase = await clienteSupabase();
-  const { error } = await supabase.from("tiendas").insert({
-    slug,
-    whatsapp: `+51${formulario.get("whatsapp")}`,
-  });
+  const { error } = await supabase.auth.signOut();
   if (error) throw error;
-  // encodeURIComponent: un link como "/otro-sitio.com" no debe sacar al dueño de la plataforma.
-  redirect(`/${encodeURIComponent(slug)}`);
+  redirect("/entrar");
 }
 
 export default function PanelPage() {
   return (
     <main className="mx-auto w-full max-w-sm px-4 py-12">
-      <h1 className="text-2xl font-semibold">Crea tu tienda</h1>
-      <form action={crearTienda} className="mt-8 flex flex-col gap-5">
-        <label className="flex flex-col gap-1.5 text-sm font-medium">
-          Link de tu tienda
-          <input name="slug" required placeholder="mi-tienda" className={campo} />
-        </label>
-        <label className="flex flex-col gap-1.5 text-sm font-medium">
-          WhatsApp
-          <span className="flex items-center gap-2">
-            <span className="text-base font-normal text-muted">+51</span>
-            <input
-              name="whatsapp"
-              type="tel"
-              inputMode="numeric"
-              required
-              autoComplete="tel-national"
-              className={`${campo} w-full`}
-            />
-          </span>
-        </label>
-        <button className="mt-2 h-12 rounded-lg bg-ink font-semibold text-white hover:bg-ink/90">
-          Crear tienda
+      <Suspense fallback={<p className="text-muted">Cargando…</p>}>
+        <Contenido />
+      </Suspense>
+      <form action={salir} className="mt-12 border-t border-line pt-6">
+        <button className="text-sm font-medium text-muted underline underline-offset-4 hover:text-ink">
+          Salir
         </button>
       </form>
     </main>
+  );
+}
+
+async function Contenido() {
+  const supabase = await clienteSupabase();
+  // La regla de acceso solo deja ver la tienda del dueño con sesión.
+  const { data: tienda, error } = await supabase
+    .from("tiendas")
+    .select("slug, whatsapp")
+    .maybeSingle();
+  if (error) throw error;
+
+  if (!tienda) {
+    return (
+      <>
+        <h1 className="text-2xl font-semibold">Crea tu tienda</h1>
+        <FormularioTienda />
+      </>
+    );
+  }
+
+  const host = (await headers()).get("host");
+  return (
+    <>
+      <h1 className="text-2xl font-semibold">Tu tienda</h1>
+      <dl className="mt-8 flex flex-col gap-5">
+        <div>
+          <dt className="text-sm text-muted">Link</dt>
+          <dd className="mt-1 break-all">
+            <a href={`/${tienda.slug}`} className="font-medium underline underline-offset-4">
+              {host}/{tienda.slug}
+            </a>
+          </dd>
+        </div>
+        <div>
+          <dt className="text-sm text-muted">WhatsApp</dt>
+          <dd className="mt-1 font-medium tabular-nums">{tienda.whatsapp}</dd>
+        </div>
+      </dl>
+    </>
   );
 }

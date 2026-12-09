@@ -1,7 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// Las pruebas que hablan directo con Supabase usan las mismas variables que la app.
-process.loadEnvFile(".env");
+// Las pruebas usan Supabase local (npx supabase start), con las mismas
+// variables que la app en desarrollo.
+process.loadEnvFile(".env.local");
 
 export default defineConfig({
   testDir: "./e2e",

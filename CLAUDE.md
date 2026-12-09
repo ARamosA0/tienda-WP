@@ -29,8 +29,11 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 - Next.js 16.5 tiene `cacheComponents` activo: los datos que cambian en cada visita se leen dentro de `<Suspense>`, con un texto de carga.
 - Antes de usar una API de Next.js, revisa `node_modules/next/dist/docs/` (ver [AGENTS.md](AGENTS.md)): esta versión es más nueva que lo que el modelo conoce.
 - El diseño se piensa primero para celular. Las pruebas e2e corren en computadora y en celular (Pixel 7).
-- Supabase se usa en la nube, no en local: los comandos del CLI llevan `--remote` (por ejemplo, `npx supabase db push --remote`).
-- Para recargar los datos de ejemplo: `npx supabase db query --remote -f supabase/seed.sql`. `db push --include-seed` no los recarga.
+- Supabase local (`npx supabase start`, con Docker) es para desarrollar y para las pruebas; la nube es producción. `.env.local` apunta a local, y Next y Playwright lo usan en lugar de `.env`.
+- Las migraciones se prueban en local (`npx supabase db reset` las aplica junto con los datos de ejemplo) y se suben a la nube con `npx supabase db push --remote`.
+- La configuración de la nube se cambia en el panel de Supabase. `npx supabase config push` solo después de revisar `npx supabase config diff`: `config.jsonc` tiene valores que solo sirven en local, como el límite de registros.
+- Si `supabase start` pide una imagen `postgrest:v17.1` que no existe, mueve `supabase/.temp/rest-version`: es la versión de la nube, que no está publicada para local.
+- Para recargar los datos de ejemplo en la nube: `npx supabase db query --remote -f supabase/seed.sql`. `db push --include-seed` no los recarga.
 
 ## Decisiones caras de cambiar
 
@@ -46,6 +49,7 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 
 - Solo Perú. Precios en soles (PEN).
 - Cada cuenta tiene una sola tienda, y solo la maneja el dueño.
+- Cada número de WhatsApp pertenece a una sola tienda.
 - El dueño se registra con correo y contraseña, o con Google.
 - Cada tienda tiene su propio link dentro de la plataforma (por ejemplo, `plataforma.com/mi-tienda`). No hay directorio de tiendas.
 - El cliente compra como invitado.
