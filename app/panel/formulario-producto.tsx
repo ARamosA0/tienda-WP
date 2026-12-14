@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition, type FormEvent } from "react";
 import { Campo } from "@/components/campo";
+import { MENSAJE_PRECIO, precioEnCentimos } from "@/lib/precio";
 import { clienteSupabaseNavegador } from "@/lib/supabase/navegador";
 import { agregarProducto } from "./acciones";
 
@@ -9,7 +10,7 @@ import { agregarProducto } from "./acciones";
 export function FormularioProducto({ tiendaId }: { tiendaId: number }) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState<string | null>(null);
-  const [, startTransition] = useTransition();
+  const [guardando, startTransition] = useTransition();
 
   // onSubmit y no action: React vacía los formularios con action al terminar,
   // aunque haya un error, y el dueño tendría que elegir la foto otra vez.
@@ -29,6 +30,9 @@ export function FormularioProducto({ tiendaId }: { tiendaId: number }) {
   // Primero sube la foto a la carpeta de la tienda y después guarda el producto
   // con su dirección pública. Devuelve el mensaje de error, o null si lo guardó.
   async function subirFotoYAgregar(formulario: FormData) {
+    // Antes de subir la foto, para no dejarla sin producto. Que sea mayor a 0 lo revisa la base.
+    if (precioEnCentimos(String(formulario.get("precio"))) === null) return MENSAJE_PRECIO;
+
     const supabase = clienteSupabaseNavegador();
     const ruta = `${tiendaId}/${crypto.randomUUID()}`;
     const { error } = await supabase.storage.from("fotos").upload(ruta, formulario.get("foto") as File);
@@ -66,7 +70,10 @@ export function FormularioProducto({ tiendaId }: { tiendaId: number }) {
               {error}
             </p>
           )}
-          <button className="mt-2 h-12 rounded-lg bg-ink font-semibold text-white hover:bg-ink/90">
+          <button
+            disabled={guardando}
+            className="mt-2 h-12 rounded-lg bg-ink font-semibold text-white hover:bg-ink/90 disabled:opacity-50"
+          >
             Guardar
           </button>
           <button

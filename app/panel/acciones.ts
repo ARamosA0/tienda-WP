@@ -2,7 +2,7 @@
 
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
-import { precioEnCentimos } from "@/lib/precio";
+import { MENSAJE_PRECIO, precioEnCentimos } from "@/lib/precio";
 import { clienteSupabase } from "@/lib/supabase/server";
 
 // Restricciones de la base de datos (supabase/migrations) y el mensaje que ve el dueño.
@@ -12,7 +12,7 @@ const mensajes: Record<string, string> = {
   tiendas_slug_formato: "El link solo puede tener minúsculas sin tildes, números y guiones.",
   tiendas_whatsapp_key: "Ese número ya lo usa otra tienda.",
   tiendas_whatsapp_formato: "El WhatsApp debe tener 8 o 9 dígitos.",
-  productos_precio_positivo: "El precio debe ser mayor a 0, con hasta 2 decimales.",
+  productos_precio_positivo: MENSAJE_PRECIO,
 };
 
 // Devuelve el mensaje de la restricción que falló. Si es otro error, lo lanza.

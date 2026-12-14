@@ -1,3 +1,5 @@
+export const MENSAJE_PRECIO = "El precio debe ser mayor a 0, con hasta 2 decimales.";
+
 // Convierte el precio que escribe el dueño en soles ("35.50" o "35,50") a céntimos.
 // Devuelve null si no es un número con hasta 2 decimales. Que sea mayor a 0 lo
 // revisa la base de datos (productos_precio_positivo).

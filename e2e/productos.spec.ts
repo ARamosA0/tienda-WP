@@ -366,3 +366,35 @@ test("un precio de 0 muestra qué corregir y el producto no se guarda", async ({
   await expect(dialogo).toBeHidden();
   await expect(page.getByRole("row").filter({ hasText: "S/ 35.50" })).toBeVisible();
 });
+
+test("dos toques en 'Guardar' crean un solo producto", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await page.getByRole("button", { name: "Agregar producto" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Agregar producto" });
+  await dialogo.getByLabel("Foto").setInputFiles(FOTO_PNG);
+  await dialogo.getByLabel("Nombre").fill("Polo rojo");
+  await dialogo.getByLabel("Precio").fill("35.50");
+
+  await dialogo.getByRole("button", { name: "Guardar" }).dblclick();
+
+  await expect(dialogo).toBeHidden();
+  // Si el segundo toque también guardara, terminaría después de cerrarse el diálogo.
+  await page.waitForLoadState("networkidle");
+  expect(await cuantosProductos(tienda.id)).toBe(1);
+});
+
+test("un precio con más de 2 decimales muestra qué corregir y el producto no se guarda", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+
+  const dialogo = await enviarProducto(page, { precio: "35.555" });
+
+  await expect(
+    dialogo.getByText("El precio debe ser mayor a 0, con hasta 2 decimales."),
+  ).toBeVisible();
+  expect(await cuantosProductos(tienda.id)).toBe(0);
+  // Se revisa antes de subir la foto: no queda ninguna sin producto.
+  const { data: fotos } = await admin.storage.from("fotos").list(String(tienda.id));
+  expect(fotos).toEqual([]);
+});
