@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState, useTransition, type FormEvent } from "react";
 import { Campo } from "@/components/campo";
 import { clienteSupabaseNavegador } from "@/lib/supabase/navegador";
 import { agregarProducto } from "./acciones";
@@ -8,9 +8,26 @@ import { agregarProducto } from "./acciones";
 // Botón "Agregar producto" que abre el formulario en un diálogo (pantalla completa en el celular).
 export function FormularioProducto({ tiendaId }: { tiendaId: number }) {
   const dialogo = useRef<HTMLDialogElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [, startTransition] = useTransition();
+
+  // onSubmit y no action: React vacía los formularios con action al terminar,
+  // aunque haya un error, y el dueño tendría que elegir la foto otra vez.
+  function guardar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    const formulario = evento.currentTarget;
+    // En una transición, un error inesperado llega a la página de error.
+    startTransition(async () => {
+      const mensaje = await subirFotoYAgregar(new FormData(formulario));
+      setError(mensaje);
+      if (mensaje) return;
+      formulario.reset();
+      dialogo.current?.close();
+    });
+  }
 
   // Primero sube la foto a la carpeta de la tienda y después guarda el producto
-  // con su dirección pública.
+  // con su dirección pública. Devuelve el mensaje de error, o null si lo guardó.
   async function subirFotoYAgregar(formulario: FormData) {
     const supabase = clienteSupabaseNavegador();
     const ruta = `${tiendaId}/${crypto.randomUUID()}`;
@@ -20,8 +37,7 @@ export function FormularioProducto({ tiendaId }: { tiendaId: number }) {
     formulario.delete("foto");
     formulario.set("tienda_id", String(tiendaId));
     formulario.set("foto_url", supabase.storage.from("fotos").getPublicUrl(ruta).data.publicUrl);
-    await agregarProducto(formulario);
-    dialogo.current?.close();
+    return agregarProducto(formulario);
   }
 
   return (
@@ -40,11 +56,16 @@ export function FormularioProducto({ tiendaId }: { tiendaId: number }) {
         <h2 id="titulo-agregar-producto" className="text-lg font-semibold">
           Agregar producto
         </h2>
-        <form action={subirFotoYAgregar} className="mt-6 flex flex-col gap-5">
+        <form onSubmit={guardar} className="mt-6 flex flex-col gap-5">
           <Campo etiqueta="Foto" name="foto" type="file" accept="image/jpeg,image/png,image/webp" required />
           <Campo etiqueta="Nombre" name="nombre" required />
           <Campo etiqueta="Descripción" name="descripcion" />
           <Campo etiqueta="Precio" prefijo="S/" name="precio" inputMode="decimal" required placeholder="35.50" />
+          {error && (
+            <p role="alert" className="text-sm text-red-700">
+              {error}
+            </p>
+          )}
           <button className="mt-2 h-12 rounded-lg bg-ink font-semibold text-white hover:bg-ink/90">
             Guardar
           </button>

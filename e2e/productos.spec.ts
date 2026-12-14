@@ -29,6 +29,30 @@ async function entrarComoDuenoConTienda(page: Page) {
   return tienda as { id: number; slug: string };
 }
 
+// Abre el diálogo, lo llena y guarda. Cada prueba cambia solo el dato que le interesa.
+async function enviarProducto(
+  page: Page,
+  { foto = FOTO_PNG, nombre = "Polo rojo", precio = "35.50" } = {},
+) {
+  await page.getByRole("button", { name: "Agregar producto" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Agregar producto" });
+  await dialogo.getByLabel("Foto").setInputFiles(foto);
+  await dialogo.getByLabel("Nombre").fill(nombre);
+  await dialogo.getByLabel("Precio").fill(precio);
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  return dialogo;
+}
+
+// Cuenta con la clave secreta, sin pasar por la app.
+async function cuantosProductos(tiendaId: number) {
+  const { count, error } = await admin
+    .from("productos")
+    .select("*", { count: "exact", head: true })
+    .eq("tienda_id", tiendaId);
+  if (error) throw error;
+  return count;
+}
+
 test.afterEach(borrarCuentasCreadas);
 
 test("un producto de mi tienda aparece como fila en la tabla de mi panel con su foto, nombre, precio en soles y fecha de subida", async ({
@@ -308,4 +332,37 @@ test("una búsqueda sin resultados muestra 'No hay productos con ese nombre'", a
 
   await expect(page.getByText("No hay productos con ese nombre.")).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "Gorra" })).toHaveCount(0);
+});
+
+test("un producto sin descripción se guarda y aparece en el panel y en el catálogo", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+
+  const dialogo = await enviarProducto(page);
+
+  await expect(dialogo).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "Polo rojo" })).toBeVisible();
+
+  await page.goto(`/${tienda.slug}`);
+  const enCatalogo = page.getByRole("article").filter({ hasText: "Polo rojo" });
+  await expect(enCatalogo.getByText("S/ 35.50")).toBeVisible();
+});
+
+test("un precio de 0 muestra qué corregir y el producto no se guarda", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+
+  const dialogo = await enviarProducto(page, { precio: "0" });
+
+  await expect(
+    dialogo.getByText("El precio debe ser mayor a 0, con hasta 2 decimales."),
+  ).toBeVisible();
+  expect(await cuantosProductos(tienda.id)).toBe(0);
+
+  // Lo que escribió sigue ahí, también la foto: corrige el precio y guarda.
+  await expect(dialogo.getByLabel("Nombre")).toHaveValue("Polo rojo");
+  await dialogo.getByLabel("Precio").fill("35.50");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialogo).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "S/ 35.50" })).toBeVisible();
 });
