@@ -51,16 +51,13 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
     const errorPrecio = errorDePrecio(String(formulario.get("precio")));
     if (errorPrecio) return errorPrecio;
 
-    if (producto) {
-      formulario.delete("foto");
-      return editarProducto(producto.id, formulario);
-    }
-
-    if (!fotoSubida.current) {
+    const foto = formulario.get("foto") as File;
+    // Sin elegir una foto llega un archivo sin nombre. Solo pasa al editar: al agregar es obligatoria.
+    if (foto.name && !fotoSubida.current) {
       const ruta = `${tiendaId}/${crypto.randomUUID()}`;
       const { error } = await clienteSupabaseNavegador()
         .storage.from("fotos")
-        .upload(ruta, formulario.get("foto") as File);
+        .upload(ruta, foto);
       if (error) {
         const mensaje = "code" in error && mensajesFoto[String(error.code)];
         if (mensaje) return mensaje;
@@ -69,8 +66,11 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
       fotoSubida.current = ruta;
     }
 
+    // Al servidor va la ruta de la foto, no el archivo.
+    formulario.delete("foto");
+    if (fotoSubida.current) formulario.set("foto", fotoSubida.current);
+    if (producto) return editarProducto(producto.id, formulario);
     formulario.set("tienda_id", String(tiendaId));
-    formulario.set("foto", fotoSubida.current);
     return agregarProducto(formulario);
   }
 
@@ -88,6 +88,13 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
         // Mientras se guarda no se cierra con Esc. onCancel es para los navegadores sin closedby.
         closedby={guardando ? "none" : "closerequest"}
         onCancel={(evento) => guardando && evento.preventDefault()}
+        // Al editar, cerrar sin guardar descarta lo escrito. Al agregar se conserva, por si fue sin querer.
+        onClose={(evento) => {
+          if (!producto) return;
+          evento.currentTarget.querySelector("form")?.reset();
+          fotoSubida.current = null;
+          setError(null);
+        }}
         aria-labelledby={idTitulo}
         className="m-0 h-dvh max-h-none w-full max-w-none p-4 backdrop:bg-ink/40 sm:m-auto sm:h-fit sm:max-w-md sm:rounded-xl sm:p-6"
       >

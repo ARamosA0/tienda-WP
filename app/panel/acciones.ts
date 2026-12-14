@@ -73,12 +73,27 @@ export async function agregarProducto(formulario: FormData) {
 // Devuelve el mensaje de error que ve el dueño, o null si guardó los cambios.
 export async function editarProducto(id: number, formulario: FormData) {
   const supabase = await clienteSupabase();
+  // Si el dueño no eligió otra foto, no llega ninguna y queda la que tenía.
+  const foto = formulario.get("foto") ?? undefined;
+  const { data: anterior, error: errorAlLeer } = await supabase
+    .from("productos")
+    .select("foto")
+    .eq("id", id)
+    .single();
+  if (errorAlLeer) throw errorAlLeer;
+
   // La regla de acceso solo deja cambiar los productos de la tienda del dueño.
   const { error } = await supabase
     .from("productos")
-    .update(datosDelProducto(formulario))
+    .update({ ...datosDelProducto(formulario), foto })
     .eq("id", id);
   if (error) return mensajeDe(error);
+
+  // Se borra después de guardar: si falla, sobra un archivo, pero el producto no queda sin foto.
+  if (foto && foto !== anterior.foto) {
+    const { error: errorAlBorrar } = await supabase.storage.from("fotos").remove([anterior.foto]);
+    if (errorAlBorrar) console.error(errorAlBorrar);
+  }
   refresh();
   return null;
 }

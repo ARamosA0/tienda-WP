@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { admin, borrarCuentasCreadas, CLAVE, crearCuenta, linkNuevo, whatsappNuevo } from "./ayudantes";
 
@@ -8,6 +8,16 @@ const FOTO_PNG = {
   mimeType: "image/png",
   buffer: Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  ),
+};
+
+// Otra foto, de 2 × 2 píxeles: por el tamaño se sabe cuál de las dos se ve.
+const FOTO_NUEVA = {
+  ...FOTO_PNG,
+  name: "polo-nuevo.png",
+  buffer: Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGMQcPgPRAwQCgAg9gU9bV5wuAAAAABJRU5ErkJggg==",
     "base64",
   ),
 };
@@ -531,6 +541,7 @@ test("mientras se guarda, el diálogo no se puede cerrar con 'Cancelar' ni con E
 
   // Sin nada guardándose, vuelve a cerrarse con Esc.
   await page.getByRole("button", { name: "Agregar producto" }).click();
+  await expect(dialogo.getByRole("button", { name: "Cancelar" })).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(dialogo).toBeHidden();
 });
@@ -739,4 +750,152 @@ test("cambiar el nombre, la descripción y el precio se ve en la tabla y en el c
   await expect(enCatalogo.getByText("Polo de algodón, talla L")).toBeVisible();
   await expect(enCatalogo.getByText("S/ 40.00")).toBeVisible();
   await expect(enCatalogo.getByRole("img", { name: "Polo azul" })).toHaveAttribute("src", foto!);
+});
+
+test("cambiar la foto muestra la nueva en la tabla y en el catálogo", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page)).toBeHidden();
+  const ancho = (foto: Locator) => foto.evaluate((img: HTMLImageElement) => img.naturalWidth);
+  const enTabla = page.getByRole("row").getByRole("img", { name: "Polo rojo" });
+  await expect.poll(() => ancho(enTabla)).toBe(1);
+
+  await page.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  await dialogo.getByLabel("Foto").setInputFiles(FOTO_NUEVA);
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+
+  await expect(dialogo).toBeHidden();
+  await expect.poll(() => ancho(enTabla)).toBe(2);
+
+  await page.goto(`/${tienda.slug}`);
+  const enCatalogo = page.getByRole("article").getByRole("img", { name: "Polo rojo" });
+  await expect.poll(() => ancho(enCatalogo)).toBe(2);
+});
+
+test("al cambiar la foto, la anterior se borra del almacenamiento", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page)).toBeHidden();
+  const fotosGuardadas = async () => {
+    const { data, error } = await admin.storage.from("fotos").list(String(tienda.id));
+    if (error) throw error;
+    return data.map(({ name }) => `${tienda.id}/${name}`);
+  };
+  const [anterior] = await fotosGuardadas();
+
+  await page.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  await dialogo.getByLabel("Foto").setInputFiles(FOTO_NUEVA);
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialogo).toBeHidden();
+
+  // Queda solo la foto del producto, y no es la anterior.
+  const { data: producto } = await admin
+    .from("productos")
+    .select("foto")
+    .eq("tienda_id", tienda.id)
+    .single();
+  expect(producto?.foto).not.toBe(anterior);
+  expect(await fotosGuardadas()).toEqual([producto?.foto]);
+});
+
+test("al editar con un nombre vacío o un precio no válido, se ve qué corregir y el producto no cambia", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page)).toBeHidden();
+  const guardado = async () => {
+    const { data } = await admin
+      .from("productos")
+      .select("nombre, precio_centimos")
+      .eq("tienda_id", tienda.id)
+      .single();
+    return data;
+  };
+
+  await page.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  await dialogo.getByLabel("Nombre").fill("   ");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialogo.getByText("Escribe el nombre del producto.")).toBeVisible();
+  expect(await guardado()).toEqual({ nombre: "Polo rojo", precio_centimos: 3550 });
+
+  await dialogo.getByLabel("Nombre").fill("Polo azul");
+  await dialogo.getByLabel("Precio").fill("0");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(
+    dialogo.getByText("El precio debe ser mayor a 0, con hasta 2 decimales."),
+  ).toBeVisible();
+  expect(await guardado()).toEqual({ nombre: "Polo rojo", precio_centimos: 3550 });
+});
+
+test("al editar con una foto no permitida, se ve qué corregir y queda la anterior", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page)).toBeHidden();
+  const fotoDelProducto = async () => {
+    const { data } = await admin.from("productos").select("foto").eq("tienda_id", tienda.id).single();
+    return data?.foto;
+  };
+  const anterior = await fotoDelProducto();
+
+  await page.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  for (const [foto, mensaje] of [
+    [
+      { name: "polo.gif", mimeType: "image/gif", buffer: Buffer.from("GIF89a") },
+      "La foto debe ser JPG, PNG o WebP.",
+    ],
+    [
+      { ...FOTO_PNG, buffer: Buffer.alloc(5 * 1024 * 1024 + 1) },
+      "La foto debe pesar hasta 5 MB.",
+    ],
+  ] as const) {
+    await dialogo.getByLabel("Foto").setInputFiles(foto);
+    await dialogo.getByRole("button", { name: "Guardar" }).click();
+    await expect(dialogo.getByText(mensaje)).toBeVisible();
+    expect(await fotoDelProducto()).toBe(anterior);
+  }
+  // El archivo de la foto anterior también sigue ahí.
+  const { data: archivo } = await admin.storage.from("fotos").exists(anterior);
+  expect(archivo).toBe(true);
+});
+
+test("al editar, 'Cancelar' no cambia nada, y al abrir otra vez se ven los datos guardados", async ({
+  page,
+}) => {
+  await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page)).toBeHidden();
+  const abrir = () => page.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  const error = dialogo.getByText("El precio debe ser mayor a 0, con hasta 2 decimales.");
+
+  // Cancela con todo cambiado y con un mensaje de error a la vista.
+  await abrir();
+  await dialogo.getByLabel("Foto").setInputFiles(FOTO_NUEVA);
+  await dialogo.getByLabel("Nombre").fill("Polo azul");
+  await dialogo.getByLabel("Precio").fill("0");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(error).toBeVisible();
+  await dialogo.getByRole("button", { name: "Cancelar" }).click();
+  await expect(dialogo).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "Polo rojo" })).toBeVisible();
+
+  await abrir();
+  await expect(dialogo.getByLabel("Nombre")).toHaveValue("Polo rojo");
+  await expect(dialogo.getByLabel("Precio")).toHaveValue("35.50");
+  await expect(dialogo.getByLabel("Foto")).toHaveValue("");
+  await expect(error).toBeHidden();
+
+  // Con Esc es lo mismo.
+  await dialogo.getByLabel("Nombre").fill("Polo azul");
+  await page.keyboard.press("Escape");
+  await expect(dialogo).toBeHidden();
+  await abrir();
+  await expect(dialogo.getByLabel("Nombre")).toHaveValue("Polo rojo");
+
+  // Después de guardar, los datos guardados son los nuevos.
+  await dialogo.getByLabel("Nombre").fill("Polo verde");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialogo).toBeHidden();
+  await abrir();
+  await expect(dialogo.getByLabel("Nombre")).toHaveValue("Polo verde");
 });
