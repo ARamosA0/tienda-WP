@@ -12,6 +12,7 @@ const mensajes: Record<string, string> = {
   tiendas_slug_formato: "El link solo puede tener minúsculas sin tildes, números y guiones.",
   tiendas_whatsapp_key: "Ese número ya lo usa otra tienda.",
   tiendas_whatsapp_formato: "El WhatsApp debe tener 8 o 9 dígitos.",
+  productos_nombre_no_vacio: "Escribe el nombre del producto.",
   productos_precio_positivo: MENSAJE_PRECIO,
 };
 

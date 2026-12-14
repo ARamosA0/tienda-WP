@@ -398,3 +398,36 @@ test("un precio con más de 2 decimales muestra qué corregir y el producto no s
   const { data: fotos } = await admin.storage.from("fotos").list(String(tienda.id));
   expect(fotos).toEqual([]);
 });
+
+test("sin nombre o sin foto, el formulario no se envía y el producto no se guarda", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const porCorregir = page.locator("dialog input:invalid");
+
+  // El navegador señala el campo que falta, con su propio mensaje.
+  const dialogo = await enviarProducto(page, { nombre: "" });
+  await expect(porCorregir).toHaveAccessibleName("Nombre");
+  await expect(porCorregir).toBeFocused();
+
+  await dialogo.getByLabel("Nombre").fill("Polo rojo");
+  await dialogo.getByLabel("Foto").setInputFiles([]);
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(porCorregir).toHaveAccessibleName("Foto");
+  await expect(porCorregir).toBeFocused();
+
+  await expect(dialogo).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(await cuantosProductos(tienda.id)).toBe(0);
+});
+
+test("un nombre con solo espacios muestra 'Escribe el nombre del producto.' y no se guarda", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+
+  const dialogo = await enviarProducto(page, { nombre: "   " });
+
+  await expect(dialogo.getByText("Escribe el nombre del producto.")).toBeVisible();
+  expect(await cuantosProductos(tienda.id)).toBe(0);
+});
