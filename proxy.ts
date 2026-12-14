@@ -32,6 +32,10 @@ export async function proxy(request: NextRequest) {
   // la falla continúa el dueño ve la página de error, sin perder su sesión.
   if (data?.claims || isAuthRetryableFetchError(error)) return respuesta;
 
+  // Las acciones del panel (POST) sí siguen: en /entrar no existen, y fallarían sin explicar
+  // por qué. Cada una responde qué pasó, y sin sesión la base de datos no deja tocar nada.
+  if (request.method === "POST") return respuesta;
+
   const aEntrar = NextResponse.redirect(new URL("/entrar", request.url));
   // Con las cookies que cambió Supabase: si la sesión terminó, aquí se borra.
   for (const cookie of respuesta.cookies.getAll()) aEntrar.cookies.set(cookie);

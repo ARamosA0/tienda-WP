@@ -38,7 +38,14 @@ export async function crearTienda(_estado: unknown, formulario: FormData) {
     // Solo los dígitos: se suele escribir con espacios o guiones ("987 654 321").
     whatsapp: `+51${whatsapp.replace(/\D/g, "")}`,
   });
-  if (error) return { mensaje: mensajeDe(error), slug, whatsapp };
+  if (error) {
+    // Sin sesión, Postgres responde que no hay permiso (42501).
+    const mensaje =
+      error.code === "42501"
+        ? "Tu sesión terminó. Entra otra vez en otra pestaña y vuelve a intentarlo aquí."
+        : mensajeDe(error);
+    return { mensaje, slug, whatsapp };
+  }
   // Sin esto, el botón Atrás vuelve a mostrar el formulario que guardó el navegador.
   revalidatePath("/panel");
   // encodeURIComponent: un link como "/otro-sitio.com" no debe sacar al dueño de la plataforma.
@@ -61,16 +68,24 @@ function datosDelProducto(formulario: FormData) {
 // La foto ya está subida: llega su ruta en el espacio de fotos.
 export async function agregarProducto(formulario: FormData) {
   const supabase = await clienteSupabase();
-  const datos = datosDelProducto(formulario);
-  const foto = String(formulario.get("foto"));
-  let { error } = await supabase
-    .from("productos")
-    .insert({ tienda_id: Number(formulario.get("tienda_id")), ...datos, foto });
-  // Si la foto ya es de un producto, es este mismo: se guardó en un intento anterior
-  // y la respuesta no llegó. Se actualiza, porque el dueño pudo corregir algo antes de reintentar.
-  if (error?.message.includes('"productos_foto_key"')) {
-    ({ error } = await supabase.from("productos").update(datos).eq("foto", foto));
+  // Si un intento anterior falló, pudo guardarse sin que llegara la respuesta. Las fotos de
+  // esos intentos dicen cuál es el producto, y se edita: el dueño pudo corregir algo, o elegir otra foto.
+  const fotosIntentadas = formulario.getAll("foto_intentada");
+  if (fotosIntentadas.length) {
+    const { data: guardado, error } = await supabase
+      .from("productos")
+      .select("id")
+      .in("foto", fotosIntentadas)
+      .maybeSingle();
+    if (error) throw error;
+    if (guardado) return editarProducto(guardado.id, formulario);
   }
+
+  const { error } = await supabase.from("productos").insert({
+    tienda_id: Number(formulario.get("tienda_id")),
+    ...datosDelProducto(formulario),
+    foto: String(formulario.get("foto")),
+  });
   if (error) return mensajeDe(error);
   // Vuelve a leer el panel para que la lista muestre el producto nuevo.
   refresh();
@@ -86,15 +101,19 @@ export async function editarProducto(id: number, formulario: FormData) {
     .from("productos")
     .select("foto")
     .eq("id", id)
-    .single();
+    .maybeSingle();
   if (errorAlLeer) throw errorAlLeer;
 
   // La regla de acceso solo deja cambiar los productos de la tienda del dueño.
-  const { error } = await supabase
+  const { data: editado, error } = await supabase
     .from("productos")
     .update({ ...datosDelProducto(formulario), foto })
-    .eq("id", id);
+    .eq("id", id)
+    .select("id")
+    .maybeSingle();
   if (error) return mensajeDe(error);
+  // Se mira al guardar y no antes: se pudo quitar en otra pestaña en ese mismo momento.
+  if (!anterior || !editado) return "Este producto ya no existe. Recarga la página para ver tu lista.";
 
   // Se borra después de guardar: si falla, sobra un archivo, pero el producto no queda sin foto.
   if (foto && foto !== anterior.foto) {

@@ -25,6 +25,8 @@ export function Catalogo({
         >
           {/* eslint-disable-next-line @next/next/no-img-element -- las fotos vienen de Supabase Storage */}
           <img
+            // Antes de src: si va después, algunos navegadores ya empezaron a descargar la foto.
+            loading="lazy"
             src={direccionDeFoto(producto.foto)}
             alt={producto.nombre}
             width={300}

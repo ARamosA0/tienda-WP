@@ -264,3 +264,40 @@ test("al compartir un catálogo por WhatsApp, la vista previa tiene el link de l
   expect(/<title>(.*?)<\/title>/.exec(html)?.[1]).toBe("tienda-demo");
   expect(html).toContain('content="Mira los productos y envía tu pedido por WhatsApp."');
 });
+
+test("el catálogo descarga las fotos a medida que se baja, no todas al abrirse", async ({ page }) => {
+  const cuenta = await crearCuenta();
+  const { data: tienda, error } = await admin
+    .from("tiendas")
+    .insert({ slug: linkNuevo(), whatsapp: `+51${whatsappNuevo()}`, dueno_id: cuenta.id })
+    .select("id, slug")
+    .single();
+  if (error) throw error;
+  // Cada producto con su foto. No hace falta que existan: se mira cuáles se piden.
+  const fotos = Array.from({ length: 60 }, () => `${tienda.id}/${crypto.randomUUID()}`);
+  const { error: errorProductos } = await admin.from("productos").insert(
+    fotos.map((foto, i) => ({
+      tienda_id: tienda.id,
+      nombre: `Polo ${i + 1}`,
+      descripcion: "",
+      precio_centimos: 3550,
+      foto,
+    })),
+  );
+  if (errorProductos) throw errorProductos;
+  const pedidas = new Set<string>();
+  page.on("request", (pedido) => {
+    const foto = fotos.find((ruta) => pedido.url().endsWith(ruta));
+    if (foto) pedidas.add(foto);
+  });
+
+  await page.goto(`/${tienda.slug}`);
+  await expect(page.getByRole("article")).toHaveCount(60);
+  await page.waitForLoadState("networkidle");
+
+  expect(pedidas).toContain(fotos[0]);
+  expect(pedidas).not.toContain(fotos[59]);
+
+  await page.getByRole("article").last().scrollIntoViewIfNeeded();
+  await expect.poll(() => pedidas.has(fotos[59])).toBe(true);
+});

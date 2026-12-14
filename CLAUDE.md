@@ -34,7 +34,8 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 - Las migraciones se prueban en local (`npx supabase db reset` las aplica junto con los datos de ejemplo) y se suben a la nube con `npx supabase db push --remote`.
 - La configuración de la nube se cambia en el panel de Supabase. `npx supabase config push` solo después de revisar `npx supabase config diff`: `config.jsonc` tiene valores que solo sirven en local, como el límite de registros.
 - Si `supabase start` pide una imagen `postgrest:v17.1` que no existe, mueve `supabase/.temp/rest-version`: es la versión de la nube, que no está publicada para local.
-- Para recargar los datos de ejemplo en la nube: `npx supabase db query --remote -f supabase/seed.sql`. `db push --include-seed` no los recarga.
+- Los datos de ejemplo (`supabase/seed.sql`) son solo para local. No se cargan en la nube: sus teléfonos pueden ser de personas reales.
+- El registro y la entrada van del navegador directo a Supabase, no por el servidor: Supabase limita los intentos por dirección IP, y desde Vercel todos los dueños compartirían el mismo límite.
 
 ## Decisiones caras de cambiar
 

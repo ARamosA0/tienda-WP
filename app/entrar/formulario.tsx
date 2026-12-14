@@ -1,11 +1,28 @@
 "use client";
 
 import { useActionState } from "react";
+import { useRouter } from "next/navigation";
 import { Campo } from "@/components/campo";
-import { entrar } from "./acciones";
+import { mensajeDeCuenta } from "@/lib/errores-cuenta";
+import { clienteSupabaseNavegador } from "@/lib/supabase/navegador";
 
 export function FormularioEntrar() {
+  const router = useRouter();
   const [error, accion] = useActionState(entrar, null);
+
+  // Desde el navegador y no desde el servidor: Supabase limita los intentos por dirección IP, y
+  // así cada dueño usa la suya. Lleva al panel, o devuelve el mensaje de error que ve el dueño
+  // y el correo que escribió: React vacía el formulario al terminar.
+  async function entrar(_estado: unknown, formulario: FormData) {
+    const correo = String(formulario.get("correo"));
+    const { error } = await clienteSupabaseNavegador().auth.signInWithPassword({
+      email: correo,
+      password: String(formulario.get("contrasena")),
+    });
+    if (error) return { mensaje: mensajeDeCuenta(error), correo };
+    router.push("/panel");
+    return null;
+  }
 
   return (
     <form action={accion} className="mt-8 flex flex-col gap-5">

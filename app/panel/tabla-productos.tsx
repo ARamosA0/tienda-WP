@@ -21,12 +21,24 @@ const ORDENES = [
   { valor: "precio-mayor", texto: "Precio: de mayor a menor", columna: "precio_centimos", ascending: false },
 ];
 
-export type SearchParams = Promise<{ pagina?: string; nombre?: string; orden?: string }>;
+// En minúsculas y sin tildes, como nombre_para_buscar (supabase/migrations), y con
+// los símbolos escapados para que cuenten como texto.
+function paraBuscar(texto: string) {
+  return texto
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+}
+
+// Si un dato se repite en la dirección (?nombre=polo&nombre=gorra), llega como lista.
+type Dato = string | string[];
+export type SearchParams = Promise<{ pagina?: Dato; nombre?: Dato; orden?: Dato }>;
 
 export async function TablaProductos({ searchParams }: { searchParams: SearchParams }) {
   const { pagina: textoPagina, nombre: textoNombre = "", orden: textoOrden } = await searchParams;
   // El teclado del celular agrega un espacio al aceptar una sugerencia.
-  const nombre = textoNombre.trim();
+  const nombre = [textoNombre].flat()[0].trim();
   const orden = ORDENES.find(({ valor }) => valor === textoOrden) ?? ORDENES[0];
   // La página viene de la dirección: cualquier cosa que no sea un número cuenta como la 1.
   const pagina = Math.max(1, Math.floor(Number(textoPagina)) || 1);
@@ -46,7 +58,8 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
   let consulta = supabase
     .from("productos")
     .select("id, tienda_id, nombre, descripcion, precio_centimos, foto, creado_en", { count: "exact" });
-  if (nombre) consulta = consulta.ilike("nombre", `%${nombre}%`);
+  // Con una expresión regular y no con ilike: ahí %, _ y * son comodines, y * no se puede escapar.
+  if (nombre) consulta = consulta.regexMatch("nombre_para_buscar", paraBuscar(nombre));
   const { data: productos, count, error } = await consulta
     .order(orden.columna, { ascending: orden.ascending })
     // Desempate: sin él, dos productos iguales podrían repetirse o faltar entre páginas.

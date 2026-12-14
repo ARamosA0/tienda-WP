@@ -1,12 +1,12 @@
 "use client";
 
 import { useId, useRef, useState, useTransition, type FormEvent } from "react";
-import { isAuthRetryableFetchError } from "@supabase/supabase-js";
+import { useRouter } from "next/navigation";
 import type { Producto } from "@/app/[tienda]/catalogo";
 import { Campo } from "@/components/campo";
 import { errorDePrecio } from "@/lib/precio";
 import { direccionDeFoto, MENSAJE_NOMBRE } from "@/lib/producto";
-import { clienteSupabaseNavegador } from "@/lib/supabase/navegador";
+import { clienteSupabaseNavegador, sesionTerminada } from "@/lib/supabase/navegador";
 import { agregarProducto, editarProducto } from "./acciones";
 
 // Códigos con los que el almacenamiento rechaza una foto (límites en supabase/migrations).
@@ -19,9 +19,12 @@ const mensajesFoto: Record<string, string> = {
 // Con producto es "Editar" y muestra sus datos; sin él es "Agregar producto".
 export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; producto?: Producto }) {
   const idTitulo = useId();
+  const router = useRouter();
   const dialogo = useRef<HTMLDialogElement>(null);
   // Ruta de la foto elegida si ya se subió: al intentar de nuevo no se sube otra copia.
   const fotoSubida = useRef<string>(null);
+  // Rutas de las fotos de los intentos de agregar que fallaron: alguno pudo guardarse.
+  const fotosIntentadas = useRef<string[]>([]);
   // Campos que el dueño cambió al editar. Si un intento falla se siguen enviando,
   // aunque vuelvan a su valor de antes: ese intento pudo guardarse.
   const cambiados = useRef(new Set<string>());
@@ -37,9 +40,7 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
       const mensaje = await subirFotoYGuardar(formulario).catch(async (error) => {
         // Se cortó la conexión o es un error que no se espera: el diálogo sigue abierto con lo escrito.
         console.error(error);
-        const sesion = await clienteSupabaseNavegador().auth.getSession();
-        // Sin conexión no se puede renovar una sesión vencida: eso no es que haya terminado.
-        if (!sesion.data.session && !isAuthRetryableFetchError(sesion.error)) {
+        if (await sesionTerminada()) {
           return "Tu sesión terminó. Entra otra vez en otra pestaña y vuelve a guardar aquí.";
         }
         return "No pudimos guardar el producto. Revisa tu conexión e intenta de nuevo.";
@@ -48,7 +49,10 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
       if (mensaje) return;
       formulario.reset();
       fotoSubida.current = null;
+      fotosIntentadas.current = [];
       dialogo.current?.close();
+      // Otra página o una búsqueda no muestran el producto nuevo. La tabla sin nada de eso, sí: va primero.
+      if (!producto && window.location.search) router.push("/panel");
     });
   }
 
@@ -85,9 +89,12 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
         if (campo.value !== campo.defaultValue) cambiados.current.add(campo.name);
         if (!cambiados.current.has(campo.name)) formulario.delete(campo.name);
       }
+      if (!cambiados.current.size && !fotoSubida.current) return null;
       return editarProducto(producto.id, formulario);
     }
     formulario.set("tienda_id", String(tiendaId));
+    for (const ruta of fotosIntentadas.current) formulario.append("foto_intentada", ruta);
+    fotosIntentadas.current.push(formulario.get("foto") as string);
     return agregarProducto(formulario);
   }
 
