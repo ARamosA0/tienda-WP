@@ -27,28 +27,33 @@ function mensajeDe(error: Error) {
   return mensajes[restriccion];
 }
 
-// Devuelve el mensaje de error que ve el dueño, o lo lleva a su catálogo.
-export async function crearTienda(_error: string | null, formulario: FormData) {
+// Lleva al dueño a su catálogo, o devuelve el mensaje de error que ve y lo que
+// escribió: React vacía el formulario al terminar.
+export async function crearTienda(_estado: unknown, formulario: FormData) {
   const slug = String(formulario.get("slug"));
+  const whatsapp = String(formulario.get("whatsapp"));
   const supabase = await clienteSupabase();
   const { error } = await supabase.from("tiendas").insert({
     slug,
     // Solo los dígitos: se suele escribir con espacios o guiones ("987 654 321").
-    whatsapp: `+51${String(formulario.get("whatsapp")).replace(/\D/g, "")}`,
+    whatsapp: `+51${whatsapp.replace(/\D/g, "")}`,
   });
-  if (error) return mensajeDe(error);
+  if (error) return { mensaje: mensajeDe(error), slug, whatsapp };
   // Sin esto, el botón Atrás vuelve a mostrar el formulario que guardó el navegador.
   revalidatePath("/panel");
   // encodeURIComponent: un link como "/otro-sitio.com" no debe sacar al dueño de la plataforma.
   redirect(`/${encodeURIComponent(slug)}`);
 }
 
-// Lo que escribe el dueño, igual al agregar y al editar.
+// Lo que escribe el dueño. Al editar llegan solo los campos que cambió: los demás
+// quedan undefined, y Supabase no los toca.
 function datosDelProducto(formulario: FormData) {
+  const texto = (campo: string) => formulario.get(campo)?.toString();
+  const precio = texto("precio");
   return {
-    nombre: String(formulario.get("nombre")).trim(),
-    descripcion: String(formulario.get("descripcion")),
-    precio_centimos: precioEnCentimos(String(formulario.get("precio"))),
+    nombre: texto("nombre")?.trim(),
+    descripcion: texto("descripcion"),
+    precio_centimos: precio === undefined ? undefined : precioEnCentimos(precio),
   };
 }
 
@@ -56,15 +61,17 @@ function datosDelProducto(formulario: FormData) {
 // La foto ya está subida: llega su ruta en el espacio de fotos.
 export async function agregarProducto(formulario: FormData) {
   const supabase = await clienteSupabase();
-  const { error } = await supabase.from("productos").insert({
-    tienda_id: Number(formulario.get("tienda_id")),
-    ...datosDelProducto(formulario),
-    foto: String(formulario.get("foto")),
-  });
+  const datos = datosDelProducto(formulario);
+  const foto = String(formulario.get("foto"));
+  let { error } = await supabase
+    .from("productos")
+    .insert({ tienda_id: Number(formulario.get("tienda_id")), ...datos, foto });
   // Si la foto ya es de un producto, es este mismo: se guardó en un intento anterior
-  // y la respuesta no llegó.
-  const yaSeGuardo = error?.message.includes('"productos_foto_key"');
-  if (error && !yaSeGuardo) return mensajeDe(error);
+  // y la respuesta no llegó. Se actualiza, porque el dueño pudo corregir algo antes de reintentar.
+  if (error?.message.includes('"productos_foto_key"')) {
+    ({ error } = await supabase.from("productos").update(datos).eq("foto", foto));
+  }
+  if (error) return mensajeDe(error);
   // Vuelve a leer el panel para que la lista muestre el producto nuevo.
   refresh();
   return null;

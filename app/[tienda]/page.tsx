@@ -10,6 +10,12 @@ const supabase = createClient(
 
 type Params = Promise<{ tienda: string }>;
 
+// Es lo que muestra WhatsApp al compartir el catálogo. La tienda no tiene nombre: se usa su link.
+export async function generateMetadata({ params }: { params: Params }) {
+  const { tienda } = await params;
+  return { title: tienda, description: "Mira los productos y envía tu pedido por WhatsApp." };
+}
+
 export default function CatalogoPage({ params }: { params: Params }) {
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pt-6 pb-28 sm:px-6 lg:py-10">

@@ -4,13 +4,15 @@ import { redirect } from "next/navigation";
 import { mensajeDeCuenta } from "@/lib/errores-cuenta";
 import { clienteSupabase } from "@/lib/supabase/server";
 
-// Devuelve el mensaje de error que ve el dueño, o lo lleva al panel.
-export async function registrarse(_error: string | null, formulario: FormData) {
+// Lleva al dueño a su panel, o devuelve el mensaje de error que ve y el correo que
+// escribió: React vacía el formulario al terminar.
+export async function registrarse(_estado: unknown, formulario: FormData) {
+  const correo = String(formulario.get("correo"));
   const supabase = await clienteSupabase();
   const { error } = await supabase.auth.signUp({
-    email: String(formulario.get("correo")),
+    email: correo,
     password: String(formulario.get("contrasena")),
   });
-  if (error) return mensajeDeCuenta(error);
+  if (error) return { mensaje: mensajeDeCuenta(error), correo };
   redirect("/panel");
 }

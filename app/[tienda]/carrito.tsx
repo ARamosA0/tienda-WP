@@ -37,7 +37,8 @@ export function Carrito({
       <section
         id="carrito"
         aria-label="Carrito"
-        className="mt-12 scroll-mt-6 border-t border-line pt-6 lg:sticky lg:top-10 lg:mt-0 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8"
+        // En computadora no pasa del alto de la pantalla: se desplaza la lista, y el total y el botón quedan a la vista.
+        className="mt-12 scroll-mt-6 border-t border-line pt-6 lg:sticky lg:top-10 lg:mt-0 lg:flex lg:max-h-[calc(100dvh-5rem)] lg:flex-col lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8"
       >
         <h2 className="text-lg font-semibold">Carrito</h2>
         {enCarrito.length === 0 ? (
@@ -46,7 +47,7 @@ export function Carrito({
           </p>
         ) : (
           <>
-            <ul className="mt-4 divide-y divide-line">
+            <ul className="mt-4 divide-y divide-line lg:overflow-y-auto">
               {enCarrito.map((producto) => (
                 <li key={producto.id} className="py-4">
                   <p className="font-medium leading-snug wrap-anywhere">{producto.nombre}</p>
@@ -85,7 +86,7 @@ export function Carrito({
             {whatsapp ? (
               <a
                 href={`https://wa.me/${whatsapp.replace(/\D/g, "")}?text=${encodeURIComponent(mensaje)}`}
-                className="mt-6 flex h-12 items-center justify-center rounded-lg bg-accent font-semibold text-white hover:bg-accent/90"
+                className="mt-6 flex h-12 shrink-0 items-center justify-center rounded-lg bg-accent font-semibold text-white hover:bg-accent/90"
               >
                 Enviar pedido por WhatsApp
               </a>

@@ -949,3 +949,177 @@ test("con su sesión, un dueño no puede ver ni borrar las fotos de otra tienda"
   await fotos.remove([`${suTienda}/polo`]);
   expect(await cuantasFotos(suTienda)).toBe(0);
 });
+
+test("si el producto se guardó pero la respuesta no llegó, al corregir el precio e intentar de nuevo queda el corregido", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await page.route("**/panel", async (ruta) => {
+    await ruta.fetch();
+    await ruta.abort();
+  });
+  const dialogo = await enviarProducto(page, { precio: "35.50" });
+  await expect(dialogo.getByText("No pudimos guardar el producto.")).toBeVisible();
+  await page.unroute("**/panel");
+
+  await dialogo.getByLabel("Precio").fill("30");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+
+  await expect(dialogo).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "S/ 30.00" })).toBeVisible();
+  expect(await cuantosProductos(tienda.id)).toBe(1);
+});
+
+test("mientras se guarda, los campos del producto no se pueden cambiar", async ({ page }) => {
+  await entrarComoDuenoConTienda(page);
+  // La foto no termina de subir hasta que la prueba lo diga.
+  let terminarSubida = () => {};
+  const subida = new Promise<void>((resolver) => (terminarSubida = resolver));
+  await page.route("**/storage/v1/object/fotos/**", async (ruta) => {
+    await subida;
+    await ruta.continue();
+  });
+
+  const dialogo = await enviarProducto(page);
+
+  for (const campo of ["Foto", "Nombre", "Descripción", "Precio"]) {
+    await expect(dialogo.getByLabel(campo)).toBeDisabled();
+  }
+  terminarSubida();
+  await expect(dialogo).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "Polo rojo" })).toBeVisible();
+});
+
+test("con el celular en horizontal se llega al título y al botón 'Guardar' del diálogo", async ({ page }) => {
+  await page.setViewportSize({ width: 915, height: 412 });
+  await entrarComoDuenoConTienda(page);
+
+  await page.getByRole("button", { name: "Agregar producto" }).click();
+
+  const dialogo = page.getByRole("dialog", { name: "Agregar producto" });
+  await expect(dialogo.getByRole("heading")).toBeInViewport({ ratio: 1 });
+  const guardar = dialogo.getByRole("button", { name: "Guardar" });
+  await guardar.scrollIntoViewIfNeeded();
+  await expect(guardar).toBeInViewport({ ratio: 1 });
+});
+
+test("editar la descripción desde una pestaña vieja no deshace un precio cambiado después", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page, { precio: "35.50" })).toBeHidden();
+  // Esta pestaña sigue mostrando S/ 35.50.
+  const { error } = await admin
+    .from("productos")
+    .update({ precio_centimos: 3000 })
+    .eq("tienda_id", tienda.id);
+  if (error) throw error;
+
+  await page.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  await dialogo.getByLabel("Descripción").fill("Talla L");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+
+  await expect(dialogo).toBeHidden();
+  const { data: guardado } = await admin
+    .from("productos")
+    .select("nombre, descripcion, precio_centimos")
+    .eq("tienda_id", tienda.id)
+    .single();
+  expect(guardado).toEqual({ nombre: "Polo rojo", descripcion: "Talla L", precio_centimos: 3000 });
+});
+
+test("si al editar la respuesta no llegó, volver al precio de antes e intentar de nuevo lo deja como estaba", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page, { precio: "35.50" })).toBeHidden();
+  await page.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  await page.route("**/panel", async (ruta) => {
+    await ruta.fetch();
+    await ruta.abort();
+  });
+  await dialogo.getByLabel("Precio").fill("30");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialogo.getByText("No pudimos guardar el producto.")).toBeVisible();
+  await page.unroute("**/panel");
+
+  await dialogo.getByLabel("Precio").fill("35.50");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+
+  await expect(dialogo).toBeHidden();
+  const { data: guardado } = await admin
+    .from("productos")
+    .select("precio_centimos")
+    .eq("tienda_id", tienda.id)
+    .single();
+  expect(guardado?.precio_centimos).toBe(3550);
+});
+
+test("si la sesión se cerró en otra pestaña, guardar avisa que hay que entrar otra vez y no se pierde lo escrito", async ({
+  page,
+}) => {
+  const cuenta = await crearCuenta();
+  const { data: tienda, error } = await admin
+    .from("tiendas")
+    .insert({ slug: linkNuevo(), whatsapp: `+51${whatsappNuevo()}`, dueno_id: cuenta.id })
+    .select("id")
+    .single();
+  if (error) throw error;
+  const entrar = async (pestana: Page) => {
+    await pestana.goto("/entrar");
+    await pestana.getByLabel("Correo").fill(cuenta.email!);
+    await pestana.getByLabel("Contraseña").fill(CLAVE);
+    await pestana.getByRole("button", { name: "Entrar" }).click();
+    await expect(pestana).toHaveURL("/panel");
+  };
+  const salir = async (pestana: Page) => {
+    await pestana.getByRole("button", { name: "Salir" }).click();
+    await expect(pestana).toHaveURL("/entrar");
+  };
+  const aviso = "Tu sesión terminó. Entra otra vez en otra pestaña y vuelve a guardar aquí.";
+  await entrar(page);
+  const otraPestana = await page.context().newPage();
+  await otraPestana.goto("/panel");
+
+  // Al agregar, lo primero que se rechaza es la foto.
+  await salir(otraPestana);
+  const agregar = await enviarProducto(page);
+  await expect(agregar.getByText(aviso)).toBeVisible();
+  await entrar(otraPestana);
+  await agregar.getByRole("button", { name: "Guardar" }).click();
+  await expect(agregar).toBeHidden();
+  expect(await cuantosProductos(tienda.id)).toBe(1);
+
+  // Al editar sin cambiar la foto, lo que se rechaza es el producto.
+  await page.getByRole("button", { name: "Editar" }).click();
+  const editar = page.getByRole("dialog", { name: "Editar producto" });
+  await editar.getByLabel("Nombre").fill("Polo azul");
+  await salir(otraPestana);
+  await editar.getByRole("button", { name: "Guardar" }).click();
+  await expect(editar.getByText(aviso)).toBeVisible();
+  await entrar(otraPestana);
+  await editar.getByRole("button", { name: "Guardar" }).click();
+  await expect(editar).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "Polo azul" })).toBeVisible();
+});
+
+test("'Quitar' pide confirmar con el nombre del producto y todavía no borra nada", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page, { nombre: "Gorra" })).toBeHidden();
+  await expect(await enviarProducto(page, { nombre: "Polo rojo" })).toBeHidden();
+
+  await page
+    .getByRole("row")
+    .filter({ hasText: "Polo rojo" })
+    .getByRole("button", { name: "Quitar" })
+    .click();
+
+  const dialogo = page.getByRole("dialog", { name: "¿Quitar Polo rojo?" });
+  await expect(
+    dialogo.getByText("Se borra de tu tienda y de tu catálogo, y no se puede deshacer."),
+  ).toBeVisible();
+  await expect(dialogo.getByRole("button", { name: "Quitar" })).toBeVisible();
+  // Con Enter no se borra por accidente.
+  await expect(dialogo.getByRole("button", { name: "Cancelar" })).toBeFocused();
+  expect(await cuantosProductos(tienda.id)).toBe(2);
+});

@@ -14,8 +14,13 @@ export async function clienteSupabase() {
       cookies: {
         getAll: () => cookieStore.getAll(),
         setAll(cookiesToSet) {
-          for (const { name, value, options } of cookiesToSet) {
-            cookieStore.set(name, value, options);
+          try {
+            for (const { name, value, options } of cookiesToSet) {
+              cookieStore.set(name, value, options);
+            }
+          } catch {
+            // Next.js no deja cambiar cookies mientras arma una página. No importa:
+            // la sesión renovada sirve para esta visita, y la siguiente la guarda proxy.ts.
           }
         },
       },

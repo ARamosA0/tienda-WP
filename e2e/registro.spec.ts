@@ -322,3 +322,30 @@ test("con su sesión, un dueño no puede leer ni crear la tienda de otro dueño"
   const { data: visibles } = await comoDueno.from("tiendas").select("slug, whatsapp");
   expect(visibles).toEqual([]);
 });
+
+test("si hay un error al crear la tienda, el link y el WhatsApp escritos siguen ahí", async ({ page }) => {
+  await registrarDueno(page);
+
+  await enviarTienda(page, "tienda-demo", "911 222 333");
+
+  await expect(page.getByText("Ese link ya está en uso.")).toBeVisible();
+  await expect(page.getByLabel("Link de tu tienda")).toHaveValue("tienda-demo");
+  await expect(page.getByLabel("WhatsApp")).toHaveValue("911 222 333");
+});
+
+for (const { ruta, boton, mensaje } of [
+  { ruta: "/registro", boton: "Crear cuenta", mensaje: "Ya existe una cuenta con ese correo." },
+  { ruta: "/entrar", boton: "Entrar", mensaje: "Correo o contraseña incorrectos." },
+]) {
+  test(`si hay un error en ${ruta}, el correo escrito sigue ahí y la contraseña no`, async ({ page }) => {
+    const cuenta = await crearCuenta();
+    await page.goto(ruta);
+    await page.getByLabel("Correo").fill(cuenta.email!);
+    await page.getByLabel("Contraseña").fill("otra-clave-456");
+    await page.getByRole("button", { name: boton }).click();
+
+    await expect(page.getByText(mensaje)).toBeVisible();
+    await expect(page.getByLabel("Correo")).toHaveValue(cuenta.email!);
+    await expect(page.getByLabel("Contraseña")).toHaveValue("");
+  });
+}

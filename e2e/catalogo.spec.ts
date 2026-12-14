@@ -1,8 +1,8 @@
 import { test, expect } from "@playwright/test";
 import { admin, borrarCuentasCreadas, crearCuenta, linkNuevo, whatsappNuevo } from "./ayudantes";
 
-// Crea una tienda con un solo producto, para los datos que no tiene tienda-demo. Devuelve su link.
-async function tiendaConProducto(producto: { nombre: string; descripcion: string }) {
+// Crea una tienda con esos productos, para los datos que no tiene tienda-demo. Devuelve su link.
+async function tiendaCon(...productos: { nombre: string; descripcion: string }[]) {
   const cuenta = await crearCuenta();
   const { data: tienda, error } = await admin
     .from("tiendas")
@@ -10,12 +10,14 @@ async function tiendaConProducto(producto: { nombre: string; descripcion: string
     .select("id, slug")
     .single();
   if (error) throw error;
-  const { error: errorProducto } = await admin.from("productos").insert({
-    ...producto,
-    tienda_id: tienda.id,
-    precio_centimos: 1234550,
-    foto: "/demo/producto.svg",
-  });
+  const { error: errorProducto } = await admin.from("productos").insert(
+    productos.map((producto) => ({
+      ...producto,
+      tienda_id: tienda.id,
+      precio_centimos: 1234550,
+      foto: "/demo/producto.svg",
+    })),
+  );
   if (errorProducto) throw errorProducto;
   return tienda.slug as string;
 }
@@ -208,7 +210,7 @@ for (const ancho of [360, 1280]) {
   }) => {
     await page.setViewportSize({ width: ancho, height: 740 });
     const largo = "PoloDeAlgodónPeinadoConEstampadoEdiciónLimitadaVerano2026";
-    const link = await tiendaConProducto({ nombre: largo, descripcion: `https://${largo}.example.com` });
+    const link = await tiendaCon({ nombre: largo, descripcion: `https://${largo}.example.com` });
     await page.goto(`/${link}`);
 
     await page.getByRole("button", { name: "Agregar" }).click();
@@ -220,11 +222,45 @@ for (const ancho of [360, 1280]) {
 
 test("una descripción larga se lee completa en el catálogo", async ({ page }) => {
   const descripcion = `${"Polo de algodón peinado, cuello redondo y costura doble. ".repeat(8)}No incluye envío a provincia.`;
-  const link = await tiendaConProducto({ nombre: "Polo rojo", descripcion });
+  const link = await tiendaCon({ nombre: "Polo rojo", descripcion });
   await page.goto(`/${link}`);
 
   const texto = page.getByText("No incluye envío a provincia.");
   await expect(texto).toBeVisible();
   // Nada queda escondido debajo del borde del párrafo.
   expect(await texto.evaluate((p) => p.scrollHeight - p.clientHeight)).toBeLessThanOrEqual(0);
+});
+
+test("en computadora, con muchos productos en el carrito, el botón de WhatsApp sigue a la vista", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 650 });
+  const nombres = Array.from({ length: 8 }, (_, i) => `Polo ${i + 1}`);
+  const link = await tiendaCon(...nombres.map((nombre) => ({ nombre, descripcion: "" })));
+  await page.goto(`/${link}`);
+
+  for (const nombre of nombres) {
+    await page
+      .getByRole("article")
+      .filter({ hasText: nombre })
+      .getByRole("button", { name: "Agregar" })
+      .click();
+  }
+
+  const carrito = page.getByRole("region", { name: "Carrito" });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(carrito.getByRole("link", { name: "Enviar pedido por WhatsApp" })).toBeInViewport({ ratio: 1 });
+  await expect(carrito.getByText("Total:", { exact: true })).toBeInViewport({ ratio: 1 });
+  // Se llega hasta el último producto del carrito.
+  const ultimo = carrito.getByText("Polo 8");
+  await ultimo.scrollIntoViewIfNeeded();
+  await expect(ultimo).toBeInViewport({ ratio: 1 });
+});
+
+test("al compartir un catálogo por WhatsApp, la vista previa tiene el link de la tienda como título", async ({
+  request,
+}) => {
+  const respuesta = await request.get("/tienda-demo", { headers: { "user-agent": "WhatsApp/2.24" } });
+
+  const html = await respuesta.text();
+  expect(/<title>(.*?)<\/title>/.exec(html)?.[1]).toBe("tienda-demo");
+  expect(html).toContain('content="Mira los productos y envía tu pedido por WhatsApp."');
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, useTransition, type FormEvent } from "react";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import type { Producto } from "@/app/[tienda]/catalogo";
 import { Campo } from "@/components/campo";
 import { errorDePrecio } from "@/lib/precio";
@@ -21,6 +22,9 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
   const dialogo = useRef<HTMLDialogElement>(null);
   // Ruta de la foto elegida si ya se subió: al intentar de nuevo no se sube otra copia.
   const fotoSubida = useRef<string>(null);
+  // Campos que el dueño cambió al editar. Si un intento falla se siguen enviando,
+  // aunque vuelvan a su valor de antes: ese intento pudo guardarse.
+  const cambiados = useRef(new Set<string>());
   const [error, setError] = useState<string | null>(null);
   const [guardando, startTransition] = useTransition();
 
@@ -30,9 +34,14 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
     evento.preventDefault();
     const formulario = evento.currentTarget;
     startTransition(async () => {
-      const mensaje = await subirFotoYGuardar(new FormData(formulario)).catch((error) => {
+      const mensaje = await subirFotoYGuardar(formulario).catch(async (error) => {
         // Se cortó la conexión o es un error que no se espera: el diálogo sigue abierto con lo escrito.
         console.error(error);
+        const sesion = await clienteSupabaseNavegador().auth.getSession();
+        // Sin conexión no se puede renovar una sesión vencida: eso no es que haya terminado.
+        if (!sesion.data.session && !isAuthRetryableFetchError(sesion.error)) {
+          return "Tu sesión terminó. Entra otra vez en otra pestaña y vuelve a guardar aquí.";
+        }
         return "No pudimos guardar el producto. Revisa tu conexión e intenta de nuevo.";
       });
       setError(mensaje);
@@ -45,7 +54,8 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
 
   // Primero sube la foto a la carpeta de la tienda y después guarda el producto
   // con la ruta de su foto. Devuelve el mensaje de error, o null si lo guardó.
-  async function subirFotoYGuardar(formulario: FormData) {
+  async function subirFotoYGuardar(elemento: HTMLFormElement) {
+    const formulario = new FormData(elemento);
     // Se revisa antes de subir la foto, para no dejarla sin producto.
     if (!String(formulario.get("nombre")).trim()) return MENSAJE_NOMBRE;
     const errorPrecio = errorDePrecio(String(formulario.get("precio")));
@@ -69,7 +79,14 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
     // Al servidor va la ruta de la foto, no el archivo.
     formulario.delete("foto");
     if (fotoSubida.current) formulario.set("foto", fotoSubida.current);
-    if (producto) return editarProducto(producto.id, formulario);
+    if (producto) {
+      // Solo se envía lo que cambió: lo demás puede ser viejo si el producto se editó en otra pestaña.
+      for (const campo of elemento.querySelectorAll<HTMLInputElement>("input:not([type=file])")) {
+        if (campo.value !== campo.defaultValue) cambiados.current.add(campo.name);
+        if (!cambiados.current.has(campo.name)) formulario.delete(campo.name);
+      }
+      return editarProducto(producto.id, formulario);
+    }
     formulario.set("tienda_id", String(tiendaId));
     return agregarProducto(formulario);
   }
@@ -93,65 +110,65 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
           if (!producto) return;
           evento.currentTarget.querySelector("form")?.reset();
           fotoSubida.current = null;
+          cambiados.current.clear();
           setError(null);
         }}
         aria-labelledby={idTitulo}
-        className="m-0 h-dvh max-h-none w-full max-w-none p-4 backdrop:bg-ink/40 sm:m-auto sm:h-fit sm:max-w-md sm:rounded-xl sm:p-6"
+        className="m-0 h-dvh max-h-none w-full max-w-none p-4 backdrop:bg-ink/40 sm:m-auto sm:h-fit sm:max-h-[calc(100dvh-2rem)] sm:max-w-md sm:rounded-xl sm:p-6"
       >
         <h2 id={idTitulo} className="text-lg font-semibold">
           {producto ? "Editar producto" : "Agregar producto"}
         </h2>
         <form onSubmit={guardar} className="mt-6 flex flex-col gap-5">
-          {producto && (
-            // eslint-disable-next-line @next/next/no-img-element -- igual que en el catálogo
-            <img
-              src={direccionDeFoto(producto.foto)}
-              alt="Foto actual"
-              width={96}
-              height={96}
-              className="aspect-square w-24 rounded-lg bg-photo object-cover"
+          {/* Los datos ya se leyeron: lo que se cambie mientras se guarda se perdería. */}
+          <fieldset disabled={guardando} className="contents">
+            {producto && (
+              // eslint-disable-next-line @next/next/no-img-element -- igual que en el catálogo
+              <img
+                src={direccionDeFoto(producto.foto)}
+                alt="Foto actual"
+                width={96}
+                height={96}
+                className="aspect-square w-24 rounded-lg bg-photo object-cover"
+              />
+            )}
+            <Campo
+              etiqueta="Foto"
+              name="foto"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              required={!producto}
+              onChange={() => {
+                fotoSubida.current = null;
+              }}
             />
-          )}
-          <Campo
-            etiqueta="Foto"
-            name="foto"
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            required={!producto}
-            onChange={() => {
-              fotoSubida.current = null;
-            }}
-          />
-          <Campo etiqueta="Nombre" name="nombre" required defaultValue={producto?.nombre} />
-          <Campo etiqueta="Descripción" name="descripcion" defaultValue={producto?.descripcion} />
-          <Campo
-            etiqueta="Precio"
-            prefijo="S/"
-            name="precio"
-            inputMode="decimal"
-            required
-            placeholder="35.50"
-            defaultValue={producto && (producto.precio_centimos / 100).toFixed(2)}
-          />
-          {error && (
-            <p role="alert" className="text-sm text-red-700">
-              {error}
-            </p>
-          )}
-          <button
-            disabled={guardando}
-            className="mt-2 h-12 rounded-lg bg-ink font-semibold text-white hover:bg-ink/90 disabled:opacity-50"
-          >
-            Guardar
-          </button>
-          <button
-            type="button"
-            disabled={guardando}
-            onClick={() => dialogo.current?.close()}
-            className="h-12 rounded-lg text-sm font-medium text-muted hover:text-ink disabled:opacity-50"
-          >
-            Cancelar
-          </button>
+            <Campo etiqueta="Nombre" name="nombre" required defaultValue={producto?.nombre} />
+            <Campo etiqueta="Descripción" name="descripcion" defaultValue={producto?.descripcion} />
+            <Campo
+              etiqueta="Precio"
+              prefijo="S/"
+              name="precio"
+              inputMode="decimal"
+              required
+              placeholder="35.50"
+              defaultValue={producto && (producto.precio_centimos / 100).toFixed(2)}
+            />
+            {error && (
+              <p role="alert" className="text-sm text-red-700">
+                {error}
+              </p>
+            )}
+            <button className="mt-2 h-12 rounded-lg bg-ink font-semibold text-white hover:bg-ink/90 disabled:opacity-50">
+              Guardar
+            </button>
+            <button
+              type="button"
+              onClick={() => dialogo.current?.close()}
+              className="h-12 rounded-lg text-sm font-medium text-muted hover:text-ink disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+          </fieldset>
         </form>
       </dialog>
     </>

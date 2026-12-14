@@ -9,7 +9,14 @@ export function FormularioRegistro() {
 
   return (
     <form action={accion} className="mt-8 flex flex-col gap-5">
-      <Campo etiqueta="Correo" name="correo" type="email" required autoComplete="email" />
+      <Campo
+        etiqueta="Correo"
+        name="correo"
+        type="email"
+        required
+        autoComplete="email"
+        defaultValue={error?.correo}
+      />
       <Campo
         etiqueta="Contraseña"
         name="contrasena"
@@ -20,7 +27,7 @@ export function FormularioRegistro() {
       />
       {error && (
         <p role="alert" className="text-sm text-red-700">
-          {error}
+          {error.mensaje}
         </p>
       )}
       <button className="mt-2 h-12 rounded-lg bg-ink font-semibold text-white hover:bg-ink/90">

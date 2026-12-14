@@ -5,6 +5,7 @@ import { soles } from "@/lib/precio";
 import { direccionDeFoto } from "@/lib/producto";
 import { clienteSupabase } from "@/lib/supabase/server";
 import { FormularioProducto } from "./formulario-producto";
+import { QuitarProducto } from "./quitar-producto";
 import { SelectorOrden } from "./selector-orden";
 
 // Hora de Lima: el servidor (Vercel) corre en UTC.
@@ -82,7 +83,8 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
         <SelectorOrden opciones={ORDENES} elegido={orden.valor} />
       </Form>
       {/* En el celular cada fila es una tarjeta: la foto a la izquierda; el nombre,
-          el precio y la fecha, uno debajo del otro, y "Editar" a la derecha. Desde sm es una tabla con columnas. */}
+          el precio y la fecha, uno debajo del otro; y los botones en su propia línea.
+          Desde sm es una tabla con columnas. */}
       <table className="mt-4 block w-full text-left sm:table">
         <thead className="hidden text-sm text-muted sm:table-header-group">
           <tr>
@@ -101,7 +103,7 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
           {productos.map((producto) => (
             <tr
               key={producto.id}
-              className="grid grid-cols-[3.5rem_1fr_auto] items-center gap-x-3 border-t border-line py-3 sm:table-row"
+              className="grid grid-cols-[3.5rem_1fr] items-center gap-x-3 border-t border-line py-3 sm:table-row"
             >
               <td className="row-span-3 sm:w-16 sm:py-3 sm:pr-3">
                 {/* eslint-disable-next-line @next/next/no-img-element -- igual que en el catálogo */}
@@ -116,8 +118,11 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
               <td className="font-medium wrap-anywhere sm:py-3 sm:pr-3">{producto.nombre}</td>
               <td className="whitespace-nowrap tabular-nums sm:py-3 sm:pr-3">{soles(producto.precio_centimos)}</td>
               <td className="text-sm whitespace-nowrap text-muted sm:py-3 sm:pr-3">{fecha.format(new Date(producto.creado_en))}</td>
-              <td className="col-start-3 row-span-3 row-start-1 sm:w-0 sm:py-3">
-                <FormularioProducto tiendaId={producto.tienda_id} producto={producto} />
+              <td className="col-span-2 sm:w-0 sm:py-3">
+                <div className="mt-3 grid grid-cols-2 gap-2 sm:mt-0 sm:flex">
+                  <FormularioProducto tiendaId={producto.tienda_id} producto={producto} />
+                  <QuitarProducto nombre={producto.nombre} />
+                </div>
               </td>
             </tr>
           ))}
