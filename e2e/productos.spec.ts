@@ -244,3 +244,68 @@ test("al volver atrás, el buscador y el selector coinciden con la tabla", async
   await expect(filas).toContainText(["Gorra", "Polo rojo"]);
   await expect(buscador).toHaveValue("");
 });
+
+test("ordenar por precio muestra los productos de menor a mayor y de mayor a menor", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const { error } = await admin.from("productos").insert(
+    [
+      { nombre: "Gorra", precio_centimos: 2500 },
+      { nombre: "Casaca", precio_centimos: 10000 },
+      { nombre: "Llavero", precio_centimos: 900 },
+    ].map((producto) => ({
+      ...producto,
+      tienda_id: tienda.id,
+      descripcion: "",
+      foto_url: "/demo/producto.svg",
+    })),
+  );
+  if (error) throw error;
+  await page.reload();
+
+  const filas = page.getByRole("row").filter({ has: page.getByRole("img") });
+  const selector = page.getByRole("combobox", { name: "Ordenar por" });
+
+  await selector.selectOption("Precio: de menor a mayor");
+  await expect(filas).toContainText(["Llavero", "Gorra", "Casaca"]);
+
+  await selector.selectOption("Precio: de mayor a menor");
+  await expect(filas).toContainText(["Casaca", "Gorra", "Llavero"]);
+});
+
+test("en el celular, la tabla no se desborda hacia los lados", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const tienda = await entrarComoDuenoConTienda(page);
+  const { error } = await admin.from("productos").insert({
+    tienda_id: tienda.id,
+    nombre: "PoloDeAlgodónPeinadoConEstampadoEdiciónLimitadaVerano2026",
+    descripcion: "",
+    precio_centimos: 1234550,
+    foto_url: "/demo/producto.svg",
+  });
+  if (error) throw error;
+  await page.reload();
+
+  await expect(page.getByRole("row").filter({ hasText: "S/ 12345.50" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});
+
+test("una búsqueda sin resultados muestra 'No hay productos con ese nombre'", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const { error } = await admin.from("productos").insert({
+    tienda_id: tienda.id,
+    nombre: "Gorra",
+    descripcion: "",
+    precio_centimos: 2500,
+    foto_url: "/demo/producto.svg",
+  });
+  if (error) throw error;
+  await page.reload();
+
+  await page.getByRole("searchbox", { name: "Buscar por nombre" }).fill("polo");
+  await page.getByRole("button", { name: "Buscar" }).click();
+
+  await expect(page.getByText("No hay productos con ese nombre.")).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "Gorra" })).toHaveCount(0);
+});

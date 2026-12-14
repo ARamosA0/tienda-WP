@@ -14,6 +14,8 @@ const POR_PAGINA = 10;
 const ORDENES = [
   { valor: "recientes", texto: "Más recientes", columna: "creado_en", ascending: false },
   { valor: "antiguos", texto: "Más antiguos", columna: "creado_en", ascending: true },
+  { valor: "precio-menor", texto: "Precio: de menor a mayor", columna: "precio_centimos", ascending: true },
+  { valor: "precio-mayor", texto: "Precio: de mayor a menor", columna: "precio_centimos", ascending: false },
 ];
 
 export type SearchParams = Promise<{ pagina?: string; nombre?: string; orden?: string }>;
@@ -58,9 +60,9 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
         key={direccion(1)}
         action="/panel"
         role="search"
-        className="mt-4 flex flex-col gap-2"
+        className="mt-4 flex flex-col gap-2 sm:flex-row"
       >
-        <div className="flex gap-2">
+        <div className="flex flex-1 gap-2">
           <input
             type="search"
             name="nombre"
@@ -74,8 +76,10 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
         </div>
         <SelectorOrden opciones={ORDENES} elegido={orden.valor} />
       </Form>
-      <table className="mt-4 w-full text-left">
-        <thead className="text-sm text-muted">
+      {/* En el celular cada fila es una tarjeta: la foto a la izquierda, el nombre
+          arriba, y el precio y la fecha debajo. Desde sm es una tabla con columnas. */}
+      <table className="mt-4 block w-full text-left sm:table">
+        <thead className="hidden text-sm text-muted sm:table-header-group">
           <tr>
             <th className="pb-2 font-medium">
               <span className="sr-only">Foto</span>
@@ -85,40 +89,46 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
             <th className="pb-2 font-medium">Subido</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className="block sm:table-row-group">
           {productos.map((producto) => (
-            <tr key={producto.id} className="border-t border-line">
-              <td className="w-16 py-3 pr-3">
+            <tr
+              key={producto.id}
+              className="grid grid-cols-[3.5rem_1fr_auto] items-center gap-x-3 border-t border-line py-3 sm:table-row"
+            >
+              <td className="row-span-2 sm:w-16 sm:py-3 sm:pr-3">
                 {/* eslint-disable-next-line @next/next/no-img-element -- igual que en el catálogo */}
                 <img
                   src={producto.foto_url}
                   alt={producto.nombre}
-                  width={48}
-                  height={48}
-                  className="aspect-square w-12 rounded-lg bg-photo object-cover"
+                  width={56}
+                  height={56}
+                  className="aspect-square w-14 rounded-lg bg-photo object-cover sm:w-12"
                 />
               </td>
-              <td className="py-3 pr-3 font-medium">{producto.nombre}</td>
-              <td className="py-3 pr-3 tabular-nums">{soles(producto.precio_centimos)}</td>
-              <td className="py-3 text-sm text-muted">{fecha.format(new Date(producto.creado_en))}</td>
+              <td className="col-span-2 font-medium wrap-anywhere sm:py-3 sm:pr-3">{producto.nombre}</td>
+              <td className="whitespace-nowrap tabular-nums sm:py-3 sm:pr-3">{soles(producto.precio_centimos)}</td>
+              <td className="text-sm whitespace-nowrap text-muted sm:py-3">{fecha.format(new Date(producto.creado_en))}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      {nombre && productos.length === 0 && (
+        <p className="mt-4 text-muted">No hay productos con ese nombre.</p>
+      )}
       {paginas > 1 && (
-        <nav aria-label="Páginas" className="mt-4 flex items-center justify-between gap-2 text-sm">
+        <nav aria-label="Páginas" className="mt-4 grid grid-cols-3 items-center text-sm">
           {pagina > 1 ? (
-            <Link href={direccion(pagina - 1)} className={claseBoton}>
+            <Link href={direccion(pagina - 1)} className={`${claseBoton} justify-self-start`}>
               Anterior
             </Link>
           ) : (
             <span />
           )}
-          <span className="text-muted">
+          <span className="text-center text-muted">
             Página {pagina} de {paginas}
           </span>
           {pagina < paginas ? (
-            <Link href={direccion(pagina + 1)} className={claseBoton}>
+            <Link href={direccion(pagina + 1)} className={`${claseBoton} justify-self-end`}>
               Siguiente
             </Link>
           ) : (

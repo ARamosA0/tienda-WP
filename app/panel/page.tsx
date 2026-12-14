@@ -16,7 +16,8 @@ async function salir() {
 
 export default function PanelPage({ searchParams }: { searchParams: SearchParams }) {
   return (
-    <main className="mx-auto w-full max-w-sm px-4 py-12">
+    // Angosto para el formulario de crear la tienda; ancho cuando está la tabla de productos.
+    <main className="mx-auto w-full max-w-sm px-4 py-12 has-[table]:max-w-3xl">
       <Suspense fallback={<p className="text-muted">Cargando…</p>}>
         <Contenido searchParams={searchParams} />
       </Suspense>

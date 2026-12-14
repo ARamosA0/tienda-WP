@@ -13,7 +13,7 @@ export function Campo({
         {prefijo && <span className="text-base font-normal text-muted">{prefijo}</span>}
         <input
           {...input}
-          className="h-12 w-full rounded-lg border border-line px-3 text-base font-normal focus:border-ink"
+          className="h-12 w-full rounded-lg border border-line px-3 text-base font-normal file:mr-3 file:h-full file:font-medium file:underline file:underline-offset-4 focus:border-ink"
         />
       </span>
     </label>

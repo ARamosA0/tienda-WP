@@ -14,7 +14,7 @@ export function SelectorOrden({
       defaultValue={elegido}
       aria-label="Ordenar por"
       onChange={(evento) => evento.currentTarget.form?.requestSubmit()}
-      className="h-11 w-full rounded-lg border border-line px-3 text-base focus:border-ink"
+      className="h-11 w-full rounded-lg sm:w-auto border border-line px-3 text-base focus:border-ink"
     >
       {opciones.map(({ valor, texto }) => (
         <option key={valor} value={valor}>

@@ -35,7 +35,7 @@ export function FormularioProducto({ tiendaId }: { tiendaId: number }) {
       <dialog
         ref={dialogo}
         aria-labelledby="titulo-agregar-producto"
-        className="m-0 h-dvh max-h-none w-full max-w-none p-4 backdrop:bg-ink/40 sm:m-auto sm:h-auto sm:max-w-md sm:rounded-xl sm:p-6"
+        className="m-0 h-dvh max-h-none w-full max-w-none p-4 backdrop:bg-ink/40 sm:m-auto sm:h-fit sm:max-w-md sm:rounded-xl sm:p-6"
       >
         <h2 id="titulo-agregar-producto" className="text-lg font-semibold">
           Agregar producto
