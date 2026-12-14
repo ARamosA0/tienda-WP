@@ -1,4 +1,5 @@
-import { type Producto, soles } from "./catalogo";
+import { soles } from "@/lib/precio";
+import type { Producto } from "./catalogo";
 
 const botonCantidad =
   "grid size-11 place-items-center lg:size-8 rounded-md border border-line text-lg leading-none hover:border-ink";

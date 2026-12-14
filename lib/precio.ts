@@ -21,3 +21,8 @@ export function errorDePrecio(texto: string) {
   if (!centimos) return MENSAJE_PRECIO;
   return centimos > MAXIMO_CENTIMOS ? "El precio es demasiado alto." : null;
 }
+
+// Céntimos como los ve la gente: 3550 es "S/ 35.50".
+export function soles(centimos: number) {
+  return `S/ ${(centimos / 100).toFixed(2)}`;
+}

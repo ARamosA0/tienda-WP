@@ -43,15 +43,22 @@ export async function crearTienda(_error: string | null, formulario: FormData) {
   redirect(`/${encodeURIComponent(slug)}`);
 }
 
+// Lo que escribe el dueño, igual al agregar y al editar.
+function datosDelProducto(formulario: FormData) {
+  return {
+    nombre: String(formulario.get("nombre")).trim(),
+    descripcion: String(formulario.get("descripcion")),
+    precio_centimos: precioEnCentimos(String(formulario.get("precio"))),
+  };
+}
+
 // Devuelve el mensaje de error que ve el dueño, o null si guardó el producto.
 // La foto ya está subida: llega su ruta en el espacio de fotos.
 export async function agregarProducto(formulario: FormData) {
   const supabase = await clienteSupabase();
   const { error } = await supabase.from("productos").insert({
     tienda_id: Number(formulario.get("tienda_id")),
-    nombre: String(formulario.get("nombre")).trim(),
-    descripcion: String(formulario.get("descripcion")),
-    precio_centimos: precioEnCentimos(String(formulario.get("precio"))),
+    ...datosDelProducto(formulario),
     foto: String(formulario.get("foto")),
   });
   // Si la foto ya es de un producto, es este mismo: se guardó en un intento anterior
@@ -59,6 +66,19 @@ export async function agregarProducto(formulario: FormData) {
   const yaSeGuardo = error?.message.includes('"productos_foto_key"');
   if (error && !yaSeGuardo) return mensajeDe(error);
   // Vuelve a leer el panel para que la lista muestre el producto nuevo.
+  refresh();
+  return null;
+}
+
+// Devuelve el mensaje de error que ve el dueño, o null si guardó los cambios.
+export async function editarProducto(id: number, formulario: FormData) {
+  const supabase = await clienteSupabase();
+  // La regla de acceso solo deja cambiar los productos de la tienda del dueño.
+  const { error } = await supabase
+    .from("productos")
+    .update(datosDelProducto(formulario))
+    .eq("id", id);
+  if (error) return mensajeDe(error);
   refresh();
   return null;
 }

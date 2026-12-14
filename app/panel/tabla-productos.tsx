@@ -1,9 +1,10 @@
 import Form from "next/form";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { soles } from "@/app/[tienda]/catalogo";
+import { soles } from "@/lib/precio";
 import { direccionDeFoto } from "@/lib/producto";
 import { clienteSupabase } from "@/lib/supabase/server";
+import { FormularioProducto } from "./formulario-producto";
 import { SelectorOrden } from "./selector-orden";
 
 // Hora de Lima: el servidor (Vercel) corre en UTC.
@@ -43,7 +44,7 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
   // La regla de acceso solo deja ver los productos de la tienda del dueño.
   let consulta = supabase
     .from("productos")
-    .select("id, nombre, precio_centimos, foto, creado_en", { count: "exact" });
+    .select("id, tienda_id, nombre, descripcion, precio_centimos, foto, creado_en", { count: "exact" });
   if (nombre) consulta = consulta.ilike("nombre", `%${nombre}%`);
   const { data: productos, count, error } = await consulta
     .order(orden.columna, { ascending: orden.ascending })
@@ -80,8 +81,8 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
         </div>
         <SelectorOrden opciones={ORDENES} elegido={orden.valor} />
       </Form>
-      {/* En el celular cada fila es una tarjeta: la foto a la izquierda, el nombre
-          arriba, y el precio y la fecha debajo. Desde sm es una tabla con columnas. */}
+      {/* En el celular cada fila es una tarjeta: la foto a la izquierda; el nombre,
+          el precio y la fecha, uno debajo del otro, y "Editar" a la derecha. Desde sm es una tabla con columnas. */}
       <table className="mt-4 block w-full text-left sm:table">
         <thead className="hidden text-sm text-muted sm:table-header-group">
           <tr>
@@ -91,6 +92,9 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
             <th className="pb-2 font-medium">Nombre</th>
             <th className="pb-2 font-medium">Precio</th>
             <th className="pb-2 font-medium">Subido</th>
+            <th className="pb-2 font-medium">
+              <span className="sr-only">Acciones</span>
+            </th>
           </tr>
         </thead>
         <tbody className="block sm:table-row-group">
@@ -99,7 +103,7 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
               key={producto.id}
               className="grid grid-cols-[3.5rem_1fr_auto] items-center gap-x-3 border-t border-line py-3 sm:table-row"
             >
-              <td className="row-span-2 sm:w-16 sm:py-3 sm:pr-3">
+              <td className="row-span-3 sm:w-16 sm:py-3 sm:pr-3">
                 {/* eslint-disable-next-line @next/next/no-img-element -- igual que en el catálogo */}
                 <img
                   src={direccionDeFoto(producto.foto)}
@@ -109,9 +113,12 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
                   className="aspect-square w-14 rounded-lg bg-photo object-cover sm:w-12"
                 />
               </td>
-              <td className="col-span-2 font-medium wrap-anywhere sm:py-3 sm:pr-3">{producto.nombre}</td>
+              <td className="font-medium wrap-anywhere sm:py-3 sm:pr-3">{producto.nombre}</td>
               <td className="whitespace-nowrap tabular-nums sm:py-3 sm:pr-3">{soles(producto.precio_centimos)}</td>
-              <td className="text-sm whitespace-nowrap text-muted sm:py-3">{fecha.format(new Date(producto.creado_en))}</td>
+              <td className="text-sm whitespace-nowrap text-muted sm:py-3 sm:pr-3">{fecha.format(new Date(producto.creado_en))}</td>
+              <td className="col-start-3 row-span-3 row-start-1 sm:w-0 sm:py-3">
+                <FormularioProducto tiendaId={producto.tienda_id} producto={producto} />
+              </td>
             </tr>
           ))}
         </tbody>

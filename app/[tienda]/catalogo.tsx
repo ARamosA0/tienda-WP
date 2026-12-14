@@ -1,3 +1,4 @@
+import { soles } from "@/lib/precio";
 import { direccionDeFoto } from "@/lib/producto";
 
 export type Producto = {
@@ -7,10 +8,6 @@ export type Producto = {
   precio_centimos: number;
   foto: string;
 };
-
-export function soles(centimos: number) {
-  return `S/ ${(centimos / 100).toFixed(2)}`;
-}
 
 export function Catalogo({
   productos,

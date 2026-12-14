@@ -682,3 +682,61 @@ test("con su sesión, un dueño solo puede guardar fotos de la carpeta de su tie
 
   expect((await agregarCon(`${suTienda}/${crypto.randomUUID()}`)).error).toBeNull();
 });
+
+test("'Editar' abre el diálogo con el nombre, la descripción, el precio y la foto actuales del producto", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const deLaTienda = { tienda_id: tienda.id, foto: "/demo/producto.svg" };
+  const { error } = await admin.from("productos").insert([
+    { ...deLaTienda, nombre: "Polo rojo", descripcion: "Polo de algodón, talla M", precio_centimos: 3550 },
+    { ...deLaTienda, nombre: "Gorra", descripcion: "Gorra bordada", precio_centimos: 2500 },
+  ]);
+  if (error) throw error;
+  await page.reload();
+
+  // El botón de cada fila abre su producto, no el de otra.
+  await page
+    .getByRole("row")
+    .filter({ hasText: "Polo rojo" })
+    .getByRole("button", { name: "Editar" })
+    .click();
+
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  await expect(dialogo.getByLabel("Nombre")).toHaveValue("Polo rojo");
+  await expect(dialogo.getByLabel("Descripción")).toHaveValue("Polo de algodón, talla M");
+  await expect(dialogo.getByLabel("Precio")).toHaveValue("35.50");
+  await expect(dialogo.getByRole("img", { name: "Foto actual" })).toHaveAttribute(
+    "src",
+    "/demo/producto.svg",
+  );
+});
+
+test("cambiar el nombre, la descripción y el precio se ve en la tabla y en el catálogo, y la foto sigue igual", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page)).toBeHidden();
+  const fila = page.getByRole("row").filter({ hasText: "Polo rojo" });
+  const foto = await fila.getByRole("img", { name: "Polo rojo" }).getAttribute("src");
+
+  await fila.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  await dialogo.getByLabel("Nombre").fill("Polo azul");
+  await dialogo.getByLabel("Descripción").fill("Polo de algodón, talla L");
+  await dialogo.getByLabel("Precio").fill("40");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+
+  await expect(dialogo).toBeHidden();
+  const filaEditada = page.getByRole("row").filter({ hasText: "Polo azul" });
+  await expect(filaEditada.getByText("S/ 40.00")).toBeVisible();
+  await expect(filaEditada.getByRole("img", { name: "Polo azul" })).toHaveAttribute("src", foto!);
+  // Cambió el mismo producto, no agregó otro.
+  expect(await cuantosProductos(tienda.id)).toBe(1);
+
+  await page.goto(`/${tienda.slug}`);
+  const enCatalogo = page.getByRole("article").filter({ hasText: "Polo azul" });
+  await expect(enCatalogo.getByText("Polo de algodón, talla L")).toBeVisible();
+  await expect(enCatalogo.getByText("S/ 40.00")).toBeVisible();
+  await expect(enCatalogo.getByRole("img", { name: "Polo azul" })).toHaveAttribute("src", foto!);
+});

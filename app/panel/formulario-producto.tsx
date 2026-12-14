@@ -1,11 +1,12 @@
 "use client";
 
-import { useRef, useState, useTransition, type FormEvent } from "react";
+import { useId, useRef, useState, useTransition, type FormEvent } from "react";
+import type { Producto } from "@/app/[tienda]/catalogo";
 import { Campo } from "@/components/campo";
 import { errorDePrecio } from "@/lib/precio";
-import { MENSAJE_NOMBRE } from "@/lib/producto";
+import { direccionDeFoto, MENSAJE_NOMBRE } from "@/lib/producto";
 import { clienteSupabaseNavegador } from "@/lib/supabase/navegador";
-import { agregarProducto } from "./acciones";
+import { agregarProducto, editarProducto } from "./acciones";
 
 // Códigos con los que el almacenamiento rechaza una foto (límites en supabase/migrations).
 const mensajesFoto: Record<string, string> = {
@@ -13,8 +14,10 @@ const mensajesFoto: Record<string, string> = {
   EntityTooLarge: "La foto debe pesar hasta 5 MB.",
 };
 
-// Botón "Agregar producto" que abre el formulario en un diálogo (pantalla completa en el celular).
-export function FormularioProducto({ tiendaId }: { tiendaId: number }) {
+// Botón que abre el formulario en un diálogo (pantalla completa en el celular).
+// Con producto es "Editar" y muestra sus datos; sin él es "Agregar producto".
+export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; producto?: Producto }) {
+  const idTitulo = useId();
   const dialogo = useRef<HTMLDialogElement>(null);
   // Ruta de la foto elegida si ya se subió: al intentar de nuevo no se sube otra copia.
   const fotoSubida = useRef<string>(null);
@@ -27,7 +30,7 @@ export function FormularioProducto({ tiendaId }: { tiendaId: number }) {
     evento.preventDefault();
     const formulario = evento.currentTarget;
     startTransition(async () => {
-      const mensaje = await subirFotoYAgregar(new FormData(formulario)).catch((error) => {
+      const mensaje = await subirFotoYGuardar(new FormData(formulario)).catch((error) => {
         // Se cortó la conexión o es un error que no se espera: el diálogo sigue abierto con lo escrito.
         console.error(error);
         return "No pudimos guardar el producto. Revisa tu conexión e intenta de nuevo.";
@@ -42,11 +45,16 @@ export function FormularioProducto({ tiendaId }: { tiendaId: number }) {
 
   // Primero sube la foto a la carpeta de la tienda y después guarda el producto
   // con la ruta de su foto. Devuelve el mensaje de error, o null si lo guardó.
-  async function subirFotoYAgregar(formulario: FormData) {
+  async function subirFotoYGuardar(formulario: FormData) {
     // Se revisa antes de subir la foto, para no dejarla sin producto.
     if (!String(formulario.get("nombre")).trim()) return MENSAJE_NOMBRE;
     const errorPrecio = errorDePrecio(String(formulario.get("precio")));
     if (errorPrecio) return errorPrecio;
+
+    if (producto) {
+      formulario.delete("foto");
+      return editarProducto(producto.id, formulario);
+    }
 
     if (!fotoSubida.current) {
       const ruta = `${tiendaId}/${crypto.randomUUID()}`;
@@ -70,35 +78,54 @@ export function FormularioProducto({ tiendaId }: { tiendaId: number }) {
     <>
       <button
         onClick={() => dialogo.current?.showModal()}
-        className="h-11 rounded-lg bg-ink px-4 text-sm font-semibold text-white hover:bg-ink/90"
+        aria-label={producto && `Editar ${producto.nombre}`}
+        className={`h-11 rounded-lg text-sm ${producto ? "border border-line px-3 font-medium hover:border-ink" : "bg-ink px-4 font-semibold text-white hover:bg-ink/90"}`}
       >
-        Agregar producto
+        {producto ? "Editar" : "Agregar producto"}
       </button>
       <dialog
         ref={dialogo}
         // Mientras se guarda no se cierra con Esc. onCancel es para los navegadores sin closedby.
         closedby={guardando ? "none" : "closerequest"}
         onCancel={(evento) => guardando && evento.preventDefault()}
-        aria-labelledby="titulo-agregar-producto"
+        aria-labelledby={idTitulo}
         className="m-0 h-dvh max-h-none w-full max-w-none p-4 backdrop:bg-ink/40 sm:m-auto sm:h-fit sm:max-w-md sm:rounded-xl sm:p-6"
       >
-        <h2 id="titulo-agregar-producto" className="text-lg font-semibold">
-          Agregar producto
+        <h2 id={idTitulo} className="text-lg font-semibold">
+          {producto ? "Editar producto" : "Agregar producto"}
         </h2>
         <form onSubmit={guardar} className="mt-6 flex flex-col gap-5">
+          {producto && (
+            // eslint-disable-next-line @next/next/no-img-element -- igual que en el catálogo
+            <img
+              src={direccionDeFoto(producto.foto)}
+              alt="Foto actual"
+              width={96}
+              height={96}
+              className="aspect-square w-24 rounded-lg bg-photo object-cover"
+            />
+          )}
           <Campo
             etiqueta="Foto"
             name="foto"
             type="file"
             accept="image/jpeg,image/png,image/webp"
-            required
+            required={!producto}
             onChange={() => {
               fotoSubida.current = null;
             }}
           />
-          <Campo etiqueta="Nombre" name="nombre" required />
-          <Campo etiqueta="Descripción" name="descripcion" />
-          <Campo etiqueta="Precio" prefijo="S/" name="precio" inputMode="decimal" required placeholder="35.50" />
+          <Campo etiqueta="Nombre" name="nombre" required defaultValue={producto?.nombre} />
+          <Campo etiqueta="Descripción" name="descripcion" defaultValue={producto?.descripcion} />
+          <Campo
+            etiqueta="Precio"
+            prefijo="S/"
+            name="precio"
+            inputMode="decimal"
+            required
+            placeholder="35.50"
+            defaultValue={producto && (producto.precio_centimos / 100).toFixed(2)}
+          />
           {error && (
             <p role="alert" className="text-sm text-red-700">
               {error}
