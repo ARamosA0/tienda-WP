@@ -1,0 +1,110 @@
+import { type Producto, soles } from "./catalogo";
+
+const botonCantidad =
+  "grid size-11 place-items-center lg:size-8 rounded-md border border-line text-lg leading-none hover:border-ink";
+
+export function Carrito({
+  productos,
+  cantidades,
+  whatsapp,
+  onSumar,
+  onQuitar,
+}: {
+  productos: Producto[];
+  cantidades: Record<number, number>;
+  // null mientras la tienda no tenga número: el pedido no se puede enviar.
+  whatsapp: string | null;
+  onSumar: (id: number) => void;
+  onQuitar: (id: number) => void;
+}) {
+  const enCarrito = productos.filter((producto) => cantidades[producto.id]);
+  const total = enCarrito.reduce(
+    (suma, producto) => suma + producto.precio_centimos * cantidades[producto.id],
+    0,
+  );
+  const mensaje = [
+    "Hola, quiero hacer este pedido:",
+    ...enCarrito.map(
+      (producto) =>
+        `- ${cantidades[producto.id]} x ${producto.nombre}: ${soles(producto.precio_centimos * cantidades[producto.id])}`,
+    ),
+    `Total: ${soles(total)}`,
+  ].join("\n");
+
+  return (
+    <>
+      <section
+        id="carrito"
+        aria-label="Carrito"
+        className="mt-12 scroll-mt-6 border-t border-line pt-6 lg:sticky lg:top-10 lg:mt-0 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8"
+      >
+        <h2 className="text-lg font-semibold">Carrito</h2>
+        {enCarrito.length === 0 ? (
+          <p className="mt-2 text-sm text-muted">
+            Está vacío. Toca Agregar en un producto para sumarlo aquí.
+          </p>
+        ) : (
+          <>
+            <ul className="mt-4 divide-y divide-line">
+              {enCarrito.map((producto) => (
+                <li key={producto.id} className="py-4">
+                  <p className="font-medium leading-snug wrap-anywhere">{producto.nombre}</p>
+                  <div className="mt-2 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <button
+                        aria-label="Quitar uno"
+                        onClick={() => onQuitar(producto.id)}
+                        className={botonCantidad}
+                      >
+                        −
+                      </button>
+                      <span className="min-w-4 text-center tabular-nums">
+                        <span className="sr-only">Cantidad: </span>
+                        {cantidades[producto.id]}
+                      </span>
+                      <button
+                        aria-label="Sumar uno"
+                        onClick={() => onSumar(producto.id)}
+                        className={botonCantidad}
+                      >
+                        +
+                      </button>
+                    </div>
+                    <span className="tabular-nums">
+                      <span className="sr-only">Subtotal: </span>
+                      {soles(producto.precio_centimos * cantidades[producto.id])}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 flex justify-between border-t border-ink pt-4 text-lg font-semibold">
+              <span>Total:</span> <span className="tabular-nums">{soles(total)}</span>
+            </p>
+            {whatsapp ? (
+              <a
+                href={`https://wa.me/${whatsapp.replace(/\D/g, "")}?text=${encodeURIComponent(mensaje)}`}
+                className="mt-6 flex h-12 items-center justify-center rounded-lg bg-accent font-semibold text-white hover:bg-accent/90"
+              >
+                Enviar pedido por WhatsApp
+              </a>
+            ) : (
+              <p className="mt-6 rounded-lg border border-line px-4 py-3 text-center text-sm text-muted">
+                La tienda no está recibiendo pedidos por ahora.
+              </p>
+            )}
+          </>
+        )}
+      </section>
+      {enCarrito.length > 0 && (
+        <a
+          href="#carrito"
+          className="fixed inset-x-0 bottom-0 flex items-center justify-between border-t border-line bg-white px-4 py-4 font-semibold lg:hidden"
+        >
+          <span>Ver carrito</span>
+          <span className="tabular-nums">{soles(total)}</span>
+        </a>
+      )}
+    </>
+  );
+}

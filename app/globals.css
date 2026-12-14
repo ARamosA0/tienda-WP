@@ -1,0 +1,18 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-figtree);
+}
+
+@theme {
+  --color-ink: #23262b;
+  --color-muted: #62666e;
+  --color-line: #e4e6ea;
+  --color-photo: #f1f2f4;
+  --color-accent: #0e7a45;
+}
+
+body {
+  background: #ffffff;
+  color: var(--color-ink);
+}

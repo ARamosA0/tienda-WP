@@ -22,6 +22,20 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 | Pagos | Mercado Pago | Pasarela elegida para el proyecto. |
 | WhatsApp | Plataforma de WhatsApp Business de Meta, con coexistencia | Permite el chat automático sin que el dueño deje su app. |
 
+## Convenciones del código
+
+- Los nombres del dominio van en español: tablas, columnas y componentes (`tiendas`, `precio_centimos`, `Carrito`).
+- Los precios se guardan en céntimos, como números enteros.
+- Las validaciones viven en la base de datos, como restricciones con nombre (por ejemplo, `tiendas_slug_key`). La app solo traduce el nombre de la restricción a un mensaje para el usuario.
+- Next.js 16.5 tiene `cacheComponents` activo: los datos que cambian en cada visita se leen dentro de `<Suspense>`, con un texto de carga.
+- Antes de usar una API de Next.js, revisa `node_modules/next/dist/docs/` (ver [AGENTS.md](AGENTS.md)): esta versión es más nueva que lo que el modelo conoce.
+- El diseño se piensa primero para celular. Las pruebas e2e corren en computadora y en celular (Pixel 7).
+- Supabase local (`npx supabase start`, con Docker) es para desarrollar y para las pruebas; la nube es producción. `.env.local` apunta a local, y Next y Playwright lo usan en lugar de `.env`.
+- Las migraciones se prueban en local (`npx supabase db reset` las aplica junto con los datos de ejemplo) y se suben a la nube con `npx supabase db push --remote`.
+- La configuración de la nube se cambia en el panel de Supabase. `npx supabase config push` solo después de revisar `npx supabase config diff`: `config.jsonc` tiene valores que solo sirven en local, como el límite de registros.
+- Si `supabase start` pide una imagen `postgrest:v17.1` que no existe, mueve `supabase/.temp/rest-version`: es la versión de la nube, que no está publicada para local.
+- Para recargar los datos de ejemplo en la nube: `npx supabase db query --remote -f supabase/seed.sql`. `db push --include-seed` no los recarga.
+
 ## Decisiones caras de cambiar
 
 - **Varias tiendas**, cada una con su link propio dentro de la plataforma.
@@ -36,6 +50,7 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 
 - Solo Perú. Precios en soles (PEN).
 - Cada cuenta tiene una sola tienda, y solo la maneja el dueño.
+- Cada número de WhatsApp pertenece a una sola tienda.
 - El dueño se registra con correo y contraseña, o con Google.
 - Cada tienda tiene su propio link dentro de la plataforma (por ejemplo, `plataforma.com/mi-tienda`). No hay directorio de tiendas.
 - El cliente compra como invitado.
@@ -44,6 +59,7 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 
 - Producto: foto, descripción (ahí el dueño agrega más detalles) y precio. Tiene variantes y categoría.
 - El cliente navega y filtra el catálogo por categorías.
+- El dueño puede desactivar un producto: los clientes no lo ven en el catálogo, y el dueño lo ve en su panel como desactivado. Desactivar no es quitar: quitar un producto lo borra.
 
 ### Descuentos
 
@@ -108,7 +124,7 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 | S/ 30 | S/ 30 al mes | 500 | Ilimitadas |
 | S/ 60 | S/ 60 al mes | 900 | Ilimitadas, más funciones de IA por definir |
 
-- Un objeto es un producto; las variantes no suman. Una operación es un pedido que llega al chat, y el límite se reinicia cada mes.
+- Un objeto es un producto, activo o desactivado; las variantes no suman. Una operación es un pedido que llega al chat, y el límite se reinicia cada mes.
 - Todo dueño nuevo empieza en el plan gratuito.
 - Cuando una tienda gratuita llega a 100 pedidos en el mes, el botón del carrito se desactiva con el aviso "la tienda no está recibiendo pedidos por ahora". Sigue así hasta el mes siguiente o hasta que el dueño suba de plan, y el dueño ve un aviso en su panel.
 - Los planes de pago se cobran cada mes por Mercado Pago, con un cargo automático a la tarjeta del dueño. Este dinero sí es de la plataforma.

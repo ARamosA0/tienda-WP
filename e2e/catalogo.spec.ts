@@ -1,0 +1,230 @@
+import { test, expect } from "@playwright/test";
+import { admin, borrarCuentasCreadas, crearCuenta, linkNuevo, whatsappNuevo } from "./ayudantes";
+
+// Crea una tienda con un solo producto, para los datos que no tiene tienda-demo. Devuelve su link.
+async function tiendaConProducto(producto: { nombre: string; descripcion: string }) {
+  const cuenta = await crearCuenta();
+  const { data: tienda, error } = await admin
+    .from("tiendas")
+    .insert({ slug: linkNuevo(), whatsapp: `+51${whatsappNuevo()}`, dueno_id: cuenta.id })
+    .select("id, slug")
+    .single();
+  if (error) throw error;
+  const { error: errorProducto } = await admin.from("productos").insert({
+    ...producto,
+    tienda_id: tienda.id,
+    precio_centimos: 1234550,
+    foto: "/demo/producto.svg",
+  });
+  if (errorProducto) throw errorProducto;
+  return tienda.slug as string;
+}
+
+test.afterEach(borrarCuentasCreadas);
+
+test("muestra los productos de la tienda con foto, descripción y precio", async ({ page }) => {
+  await page.goto("/tienda-demo");
+
+  const polo = page.getByRole("article").filter({ hasText: "Polo negro" });
+  await expect(polo.getByRole("img", { name: "Polo negro" })).toBeVisible();
+  await expect(polo.getByText("Polo de algodón, talla única")).toBeVisible();
+  await expect(polo.getByText("S/ 35.00")).toBeVisible();
+
+  const gorra = page.getByRole("article").filter({ hasText: "Gorra" });
+  await expect(gorra.getByRole("img", { name: "Gorra" })).toBeVisible();
+  await expect(gorra.getByText("Gorra bordada")).toBeVisible();
+  await expect(gorra.getByText("S/ 25.00")).toBeVisible();
+});
+
+test("el catálogo de una tienda no muestra productos de otra tienda", async ({ page }) => {
+  await page.goto("/otra-tienda");
+
+  await expect(page.getByRole("article").filter({ hasText: "Taza" })).toBeVisible();
+  await expect(page.getByText("Polo negro")).toHaveCount(0);
+  await expect(page.getByText("Gorra")).toHaveCount(0);
+});
+
+test("agregar un producto lo muestra en el carrito con cantidad 1 y su subtotal", async ({ page }) => {
+  await page.goto("/tienda-demo");
+
+  await page
+    .getByRole("article")
+    .filter({ hasText: "Polo negro" })
+    .getByRole("button", { name: "Agregar" })
+    .click();
+
+  const linea = page
+    .getByRole("region", { name: "Carrito" })
+    .getByRole("listitem")
+    .filter({ hasText: "Polo negro" });
+  await expect(linea).toContainText("Cantidad: 1");
+  await expect(linea).toContainText("Subtotal: S/ 35.00");
+});
+
+test("tocar Agregar en un producto que ya está en el carrito suma uno más", async ({ page }) => {
+  await page.goto("/tienda-demo");
+
+  const agregar = page
+    .getByRole("article")
+    .filter({ hasText: "Polo negro" })
+    .getByRole("button", { name: "Agregar" });
+  await agregar.click();
+  await agregar.click();
+
+  const linea = page
+    .getByRole("region", { name: "Carrito" })
+    .getByRole("listitem")
+    .filter({ hasText: "Polo negro" });
+  await expect(linea).toContainText("Cantidad: 2");
+  await expect(linea).toContainText("Subtotal: S/ 70.00");
+});
+
+test("el botón + sube la cantidad y el subtotal", async ({ page }) => {
+  await page.goto("/tienda-demo");
+
+  await page
+    .getByRole("article")
+    .filter({ hasText: "Polo negro" })
+    .getByRole("button", { name: "Agregar" })
+    .click();
+
+  const linea = page
+    .getByRole("region", { name: "Carrito" })
+    .getByRole("listitem")
+    .filter({ hasText: "Polo negro" });
+  await linea.getByRole("button", { name: "Sumar uno" }).click();
+
+  await expect(linea).toContainText("Cantidad: 2");
+  await expect(linea).toContainText("Subtotal: S/ 70.00");
+});
+
+test("el botón − baja la cantidad y el subtotal", async ({ page }) => {
+  await page.goto("/tienda-demo");
+
+  const agregar = page
+    .getByRole("article")
+    .filter({ hasText: "Polo negro" })
+    .getByRole("button", { name: "Agregar" });
+  await agregar.click();
+  await agregar.click();
+
+  const linea = page
+    .getByRole("region", { name: "Carrito" })
+    .getByRole("listitem")
+    .filter({ hasText: "Polo negro" });
+  await expect(linea).toContainText("Cantidad: 2");
+  await linea.getByRole("button", { name: "Quitar uno" }).click();
+
+  await expect(linea).toContainText("Cantidad: 1");
+  await expect(linea).toContainText("Subtotal: S/ 35.00");
+});
+
+test("el botón − con cantidad 1 saca el producto del carrito", async ({ page }) => {
+  await page.goto("/tienda-demo");
+
+  await page
+    .getByRole("article")
+    .filter({ hasText: "Polo negro" })
+    .getByRole("button", { name: "Agregar" })
+    .click();
+
+  const linea = page
+    .getByRole("region", { name: "Carrito" })
+    .getByRole("listitem")
+    .filter({ hasText: "Polo negro" });
+  await expect(linea).toContainText("Cantidad: 1");
+  await linea.getByRole("button", { name: "Quitar uno" }).click();
+
+  await expect(linea).toHaveCount(0);
+});
+
+test("el total suma los subtotales de todos los productos", async ({ page }) => {
+  await page.goto("/tienda-demo");
+
+  const agregarPolo = page
+    .getByRole("article")
+    .filter({ hasText: "Polo negro" })
+    .getByRole("button", { name: "Agregar" });
+  await agregarPolo.click();
+  await agregarPolo.click();
+  await page
+    .getByRole("article")
+    .filter({ hasText: "Gorra" })
+    .getByRole("button", { name: "Agregar" })
+    .click();
+
+  await expect(page.getByRole("region", { name: "Carrito" })).toContainText("Total: S/ 95.00");
+});
+
+test("el botón de WhatsApp apunta a wa.me con el número de la tienda y el mensaje acordado", async ({
+  page,
+}) => {
+  await page.goto("/tienda-demo");
+
+  const agregarPolo = page
+    .getByRole("article")
+    .filter({ hasText: "Polo negro" })
+    .getByRole("button", { name: "Agregar" });
+  await agregarPolo.click();
+  await agregarPolo.click();
+  await page
+    .getByRole("article")
+    .filter({ hasText: "Gorra" })
+    .getByRole("button", { name: "Agregar" })
+    .click();
+
+  const enlace = page.getByRole("link", { name: "Enviar pedido por WhatsApp" });
+  const url = new URL((await enlace.getAttribute("href"))!);
+  expect(url.origin + url.pathname).toBe("https://wa.me/51987654321");
+  expect(url.searchParams.get("text")).toBe(
+    "Hola, quiero hacer este pedido:\n- 2 x Polo negro: S/ 70.00\n- 1 x Gorra: S/ 25.00\nTotal: S/ 95.00",
+  );
+});
+
+test("un link de tienda que no existe muestra 'tienda no encontrada'", async ({ page }) => {
+  await page.goto("/tienda-que-no-existe");
+
+  await expect(page.getByRole("heading", { name: "Tienda no encontrada" })).toBeVisible();
+  await expect(page.getByText("Revisa el link que te compartieron.")).toBeVisible();
+});
+
+test("una tienda sin número de WhatsApp no deja enviar el pedido", async ({ page }) => {
+  await page.goto("/tienda-sin-whatsapp");
+
+  await page
+    .getByRole("article")
+    .filter({ hasText: "Llavero" })
+    .getByRole("button", { name: "Agregar" })
+    .click();
+
+  const carrito = page.getByRole("region", { name: "Carrito" });
+  await expect(carrito.getByText("La tienda no está recibiendo pedidos por ahora.")).toBeVisible();
+  await expect(carrito.getByRole("link", { name: "Enviar pedido por WhatsApp" })).toHaveCount(0);
+});
+
+for (const ancho of [360, 1280]) {
+  test(`un nombre largo sin espacios no desborda el catálogo ni el carrito en una pantalla de ${ancho} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: ancho, height: 740 });
+    const largo = "PoloDeAlgodónPeinadoConEstampadoEdiciónLimitadaVerano2026";
+    const link = await tiendaConProducto({ nombre: largo, descripcion: `https://${largo}.example.com` });
+    await page.goto(`/${link}`);
+
+    await page.getByRole("button", { name: "Agregar" }).click();
+
+    await expect(page.getByRole("region", { name: "Carrito" }).getByText(largo)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(ancho);
+  });
+}
+
+test("una descripción larga se lee completa en el catálogo", async ({ page }) => {
+  const descripcion = `${"Polo de algodón peinado, cuello redondo y costura doble. ".repeat(8)}No incluye envío a provincia.`;
+  const link = await tiendaConProducto({ nombre: "Polo rojo", descripcion });
+  await page.goto(`/${link}`);
+
+  const texto = page.getByText("No incluye envío a provincia.");
+  await expect(texto).toBeVisible();
+  // Nada queda escondido debajo del borde del párrafo.
+  expect(await texto.evaluate((p) => p.scrollHeight - p.clientHeight)).toBeLessThanOrEqual(0);
+});

@@ -1,0 +1,64 @@
+"use server";
+
+import { refresh, revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { MENSAJE_PRECIO, precioEnCentimos } from "@/lib/precio";
+import { MENSAJE_NOMBRE } from "@/lib/producto";
+import { clienteSupabase } from "@/lib/supabase/server";
+
+// Restricciones de la base de datos (supabase/migrations) y el mensaje que ve el dueño.
+const mensajes: Record<string, string> = {
+  tiendas_slug_key: "Ese link ya está en uso.",
+  tiendas_slug_reservado: "Ese link no está disponible.",
+  tiendas_slug_formato: "El link solo puede tener minúsculas sin tildes, números y guiones.",
+  tiendas_whatsapp_key: "Ese número ya lo usa otra tienda.",
+  tiendas_whatsapp_formato:
+    "Escribe un celular de 9 dígitos que empiece con 9, o un fijo de 8 con el código de su ciudad.",
+  tiendas_dueno_id_key: "Ya tienes una tienda. Recarga la página para verla.",
+  productos_nombre_no_vacio: MENSAJE_NOMBRE,
+  productos_precio_positivo: MENSAJE_PRECIO,
+};
+
+// Devuelve el mensaje de la restricción que falló. Si es otro error, lo lanza.
+function mensajeDe(error: Error) {
+  // Postgres nombra la restricción entre comillas en el mensaje de error.
+  const restriccion = Object.keys(mensajes).find((nombre) => error.message.includes(`"${nombre}"`));
+  if (!restriccion) throw error;
+  return mensajes[restriccion];
+}
+
+// Devuelve el mensaje de error que ve el dueño, o lo lleva a su catálogo.
+export async function crearTienda(_error: string | null, formulario: FormData) {
+  const slug = String(formulario.get("slug"));
+  const supabase = await clienteSupabase();
+  const { error } = await supabase.from("tiendas").insert({
+    slug,
+    // Solo los dígitos: se suele escribir con espacios o guiones ("987 654 321").
+    whatsapp: `+51${String(formulario.get("whatsapp")).replace(/\D/g, "")}`,
+  });
+  if (error) return mensajeDe(error);
+  // Sin esto, el botón Atrás vuelve a mostrar el formulario que guardó el navegador.
+  revalidatePath("/panel");
+  // encodeURIComponent: un link como "/otro-sitio.com" no debe sacar al dueño de la plataforma.
+  redirect(`/${encodeURIComponent(slug)}`);
+}
+
+// Devuelve el mensaje de error que ve el dueño, o null si guardó el producto.
+// La foto ya está subida: llega su ruta en el espacio de fotos.
+export async function agregarProducto(formulario: FormData) {
+  const supabase = await clienteSupabase();
+  const { error } = await supabase.from("productos").insert({
+    tienda_id: Number(formulario.get("tienda_id")),
+    nombre: String(formulario.get("nombre")).trim(),
+    descripcion: String(formulario.get("descripcion")),
+    precio_centimos: precioEnCentimos(String(formulario.get("precio"))),
+    foto: String(formulario.get("foto")),
+  });
+  // Si la foto ya es de un producto, es este mismo: se guardó en un intento anterior
+  // y la respuesta no llegó.
+  const yaSeGuardo = error?.message.includes('"productos_foto_key"');
+  if (error && !yaSeGuardo) return mensajeDe(error);
+  // Vuelve a leer el panel para que la lista muestre el producto nuevo.
+  refresh();
+  return null;
+}
