@@ -104,3 +104,23 @@ export async function editarProducto(id: number, formulario: FormData) {
   refresh();
   return null;
 }
+
+export async function quitarProducto(id: number) {
+  const supabase = await clienteSupabase();
+  // La regla de acceso solo deja borrar los productos de la tienda del dueño.
+  const { data: quitado, error } = await supabase
+    .from("productos")
+    .delete()
+    .eq("id", id)
+    .select("foto")
+    .maybeSingle();
+  if (error) throw error;
+
+  // Se borra después del producto: si falla, sobra un archivo, pero el catálogo no
+  // muestra un producto sin foto. No llega ninguno si ya se quitó en otra pestaña.
+  if (quitado) {
+    const { error: errorAlBorrar } = await supabase.storage.from("fotos").remove([quitado.foto]);
+    if (errorAlBorrar) console.error(errorAlBorrar);
+  }
+  refresh();
+}

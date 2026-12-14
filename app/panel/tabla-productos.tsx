@@ -121,7 +121,7 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
               <td className="col-span-2 sm:w-0 sm:py-3">
                 <div className="mt-3 grid grid-cols-2 gap-2 sm:mt-0 sm:flex">
                   <FormularioProducto tiendaId={producto.tienda_id} producto={producto} />
-                  <QuitarProducto nombre={producto.nombre} />
+                  <QuitarProducto id={producto.id} nombre={producto.nombre} />
                 </div>
               </td>
             </tr>

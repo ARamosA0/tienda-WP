@@ -1,9 +1,10 @@
 "use client";
 
-import { useId, useRef } from "react";
+import { startTransition, useId, useRef } from "react";
+import { quitarProducto } from "./acciones";
 
 // Botón "Quitar" de una fila. Antes de borrar, pide confirmar en un diálogo.
-export function QuitarProducto({ nombre }: { nombre: string }) {
+export function QuitarProducto({ id, nombre }: { id: number; nombre: string }) {
   const idTitulo = useId();
   const dialogo = useRef<HTMLDialogElement>(null);
 
@@ -33,7 +34,11 @@ export function QuitarProducto({ nombre }: { nombre: string }) {
           >
             Cancelar
           </button>
-          <button className="h-12 rounded-lg bg-red-700 font-semibold text-white hover:bg-red-800">
+          {/* Al quitarlo, la tabla se recarga sin esta fila, y el diálogo se va con ella. */}
+          <button
+            onClick={() => startTransition(() => quitarProducto(id))}
+            className="h-12 rounded-lg bg-red-700 font-semibold text-white hover:bg-red-800"
+          >
             Quitar
           </button>
         </div>

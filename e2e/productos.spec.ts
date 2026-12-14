@@ -1123,3 +1123,94 @@ test("'Quitar' pide confirmar con el nombre del producto y todavía no borra nad
   await expect(dialogo.getByRole("button", { name: "Cancelar" })).toBeFocused();
   expect(await cuantosProductos(tienda.id)).toBe(2);
 });
+
+// Abre la confirmación desde la fila del producto y confirma.
+async function quitarProducto(page: Page, nombre: string) {
+  await page.getByRole("button", { name: `Quitar ${nombre}` }).click();
+  const dialogo = page.getByRole("dialog", { name: `¿Quitar ${nombre}?` });
+  await dialogo.getByRole("button", { name: "Quitar" }).click();
+  return dialogo;
+}
+
+test("al confirmar que se quita, el producto deja de aparecer en la tabla y en el catálogo", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page, { nombre: "Gorra" })).toBeHidden();
+  await expect(await enviarProducto(page, { nombre: "Polo rojo" })).toBeHidden();
+
+  const dialogo = await quitarProducto(page, "Polo rojo");
+
+  await expect(dialogo).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "Polo rojo" })).toHaveCount(0);
+  await expect(page.getByRole("row").filter({ hasText: "Gorra" })).toBeVisible();
+  expect(await cuantosProductos(tienda.id)).toBe(1);
+
+  await page.goto(`/${tienda.slug}`);
+  await expect(page.getByRole("article").filter({ hasText: "Gorra" })).toBeVisible();
+  await expect(page.getByRole("article").filter({ hasText: "Polo rojo" })).toHaveCount(0);
+});
+
+test("al quitar un producto, su foto se borra del almacenamiento y las de los demás no", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page, { nombre: "Gorra" })).toBeHidden();
+  await expect(await enviarProducto(page, { nombre: "Polo rojo" })).toBeHidden();
+  expect(await cuantasFotos(tienda.id)).toBe(2);
+
+  await expect(await quitarProducto(page, "Polo rojo")).toBeHidden();
+
+  expect(await cuantasFotos(tienda.id)).toBe(1);
+  const { data: gorra } = await admin
+    .from("productos")
+    .select("foto")
+    .eq("tienda_id", tienda.id)
+    .single();
+  const { data: sigue } = await admin.storage.from("fotos").exists(gorra!.foto);
+  expect(sigue).toBe(true);
+});
+
+test("al quitar, 'Cancelar' y Esc cierran el diálogo sin cambiar nada", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page)).toBeHidden();
+  const quitar = page.getByRole("button", { name: "Quitar Polo rojo" });
+  const dialogo = page.getByRole("dialog", { name: "¿Quitar Polo rojo?" });
+
+  await quitar.click();
+  await dialogo.getByRole("button", { name: "Cancelar" }).click();
+  await expect(dialogo).toBeHidden();
+
+  await quitar.click();
+  await expect(dialogo).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialogo).toBeHidden();
+
+  // Si alguno de los dos borrara, terminaría después de cerrarse el diálogo.
+  await page.waitForLoadState("networkidle");
+  await page.reload();
+  await expect(page.getByRole("row").filter({ hasText: "Polo rojo" })).toBeVisible();
+  expect(await cuantosProductos(tienda.id)).toBe(1);
+  expect(await cuantasFotos(tienda.id)).toBe(1);
+});
+
+test("quitar el único producto de la página 2 lleva a la página 1", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const producto = {
+    tienda_id: tienda.id,
+    descripcion: "",
+    precio_centimos: 1000,
+    foto: "/demo/producto.svg",
+    creado_en: "2026-12-10T15:00:00Z",
+  };
+  const { error } = await admin.from("productos").insert([
+    ...Array.from({ length: 10 }, (_, i) => ({ ...producto, nombre: `Producto ${i + 1}` })),
+    // El más antiguo queda solo en la página 2.
+    { ...producto, nombre: "Polo rojo", creado_en: "2026-12-09T15:00:00Z" },
+  ]);
+  if (error) throw error;
+  await page.goto("/panel?pagina=2");
+
+  await expect(await quitarProducto(page, "Polo rojo")).toBeHidden();
+
+  await expect(page).toHaveURL("/panel");
+  await expect(page.getByRole("row").filter({ has: page.getByRole("img") })).toHaveCount(10);
+  // Ya no hay otra página.
+  await expect(page.getByRole("navigation", { name: "Páginas" })).toHaveCount(0);
+});
