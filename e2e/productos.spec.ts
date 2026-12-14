@@ -899,3 +899,53 @@ test("al editar, 'Cancelar' no cambia nada, y al abrir otra vez se ven los datos
   await abrir();
   await expect(dialogo.getByLabel("Nombre")).toHaveValue("Polo verde");
 });
+
+test("con su sesión, un dueño no puede editar un producto de otra tienda ni pasarle uno suyo", async () => {
+  const { comoDueno, suTienda, otraTienda } = await dosDuenos();
+  const { error } = await admin.from("productos").insert(
+    [suTienda, otraTienda].map((tienda_id) => ({
+      tienda_id,
+      nombre: "Polo rojo",
+      descripcion: "",
+      precio_centimos: 3550,
+      foto: "/demo/producto.svg",
+    })),
+  );
+  if (error) throw error;
+  const editarEn = (tiendaId: number, cambios: object) =>
+    comoDueno.from("productos").update(cambios).eq("tienda_id", tiendaId).select("nombre");
+  const nombresEn = async (tiendaId: number) => {
+    const { data } = await admin.from("productos").select("nombre").eq("tienda_id", tiendaId);
+    return data?.map(({ nombre }) => nombre);
+  };
+
+  // La base de datos no responde con un error: para este dueño, ese producto no existe.
+  expect((await editarEn(otraTienda, { nombre: "Cambiado" })).data).toEqual([]);
+  expect(await nombresEn(otraTienda)).toEqual(["Polo rojo"]);
+
+  expect((await editarEn(suTienda, { tienda_id: otraTienda })).error).not.toBeNull();
+  expect(await nombresEn(otraTienda)).toHaveLength(1);
+
+  // El de su tienda sí: lo que se rechaza es la tienda, no el cambio.
+  expect((await editarEn(suTienda, { nombre: "Cambiado" })).data).toEqual([{ nombre: "Cambiado" }]);
+});
+
+test("con su sesión, un dueño no puede ver ni borrar las fotos de otra tienda", async () => {
+  const { comoDueno, suTienda, otraTienda } = await dosDuenos();
+  for (const tiendaId of [suTienda, otraTienda]) {
+    const { error } = await admin.storage
+      .from("fotos")
+      .upload(`${tiendaId}/polo`, FOTO_PNG.buffer, { contentType: "image/png" });
+    if (error) throw error;
+  }
+  const fotos = comoDueno.storage.from("fotos");
+
+  expect((await fotos.list(String(otraTienda))).data).toEqual([]);
+  await fotos.remove([`${otraTienda}/polo`]);
+  expect(await cuantasFotos(otraTienda)).toBe(1);
+
+  // Las de su tienda sí: lo que se rechaza es la carpeta, no el borrado.
+  expect((await fotos.list(String(suTienda))).data).toHaveLength(1);
+  await fotos.remove([`${suTienda}/polo`]);
+  expect(await cuantasFotos(suTienda)).toBe(0);
+});
