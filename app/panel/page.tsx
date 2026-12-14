@@ -3,6 +3,8 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { clienteSupabase } from "@/lib/supabase/server";
 import { FormularioTienda } from "./formulario";
+import { FormularioProducto } from "./formulario-producto";
+import { TablaProductos, type SearchParams } from "./tabla-productos";
 
 async function salir() {
   "use server";
@@ -12,11 +14,11 @@ async function salir() {
   redirect("/entrar");
 }
 
-export default function PanelPage() {
+export default function PanelPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <main className="mx-auto w-full max-w-sm px-4 py-12">
       <Suspense fallback={<p className="text-muted">Cargando…</p>}>
-        <Contenido />
+        <Contenido searchParams={searchParams} />
       </Suspense>
       <form action={salir} className="mt-12 border-t border-line pt-6">
         <button className="text-sm font-medium text-muted underline underline-offset-4 hover:text-ink">
@@ -27,12 +29,12 @@ export default function PanelPage() {
   );
 }
 
-async function Contenido() {
+async function Contenido({ searchParams }: { searchParams: SearchParams }) {
   const supabase = await clienteSupabase();
   // La regla de acceso solo deja ver la tienda del dueño con sesión.
   const { data: tienda, error } = await supabase
     .from("tiendas")
-    .select("slug, whatsapp")
+    .select("id, slug, whatsapp")
     .maybeSingle();
   if (error) throw error;
 
@@ -63,6 +65,12 @@ async function Contenido() {
           <dd className="mt-1 font-medium tabular-nums">{tienda.whatsapp}</dd>
         </div>
       </dl>
+
+      <div className="mt-12 flex items-center justify-between gap-4">
+        <h2 className="text-lg font-semibold">Productos</h2>
+        <FormularioProducto tiendaId={tienda.id} />
+      </div>
+      <TablaProductos searchParams={searchParams} />
     </>
   );
 }

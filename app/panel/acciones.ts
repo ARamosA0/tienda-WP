@@ -1,6 +1,8 @@
 "use server";
 
+import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
+import { precioEnCentimos } from "@/lib/precio";
 import { clienteSupabase } from "@/lib/supabase/server";
 
 // Restricciones de la tabla tiendas (supabase/migrations) y el mensaje que ve el dueño.
@@ -30,4 +32,19 @@ export async function crearTienda(_error: string | null, formulario: FormData) {
   }
   // encodeURIComponent: un link como "/otro-sitio.com" no debe sacar al dueño de la plataforma.
   redirect(`/${encodeURIComponent(slug)}`);
+}
+
+// La foto ya está subida: llega su dirección pública en foto_url.
+export async function agregarProducto(formulario: FormData) {
+  const supabase = await clienteSupabase();
+  const { error } = await supabase.from("productos").insert({
+    tienda_id: Number(formulario.get("tienda_id")),
+    nombre: String(formulario.get("nombre")),
+    descripcion: String(formulario.get("descripcion")),
+    precio_centimos: precioEnCentimos(String(formulario.get("precio"))),
+    foto_url: String(formulario.get("foto_url")),
+  });
+  if (error) throw error;
+  // Vuelve a leer el panel para que la lista muestre el producto nuevo.
+  refresh();
 }
