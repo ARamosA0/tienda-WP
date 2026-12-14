@@ -1,9 +1,11 @@
+import { direccionDeFoto } from "@/lib/producto";
+
 export type Producto = {
   id: number;
   nombre: string;
   descripcion: string;
   precio_centimos: number;
-  foto_url: string;
+  foto: string;
 };
 
 export function soles(centimos: number) {
@@ -24,16 +26,16 @@ export function Catalogo({
           key={producto.id}
           className="grid grid-cols-[6rem_1fr] gap-x-4 sm:flex sm:flex-col"
         >
-          {/* eslint-disable-next-line @next/next/no-img-element -- las fotos vendrán de Supabase Storage */}
+          {/* eslint-disable-next-line @next/next/no-img-element -- las fotos vienen de Supabase Storage */}
           <img
-            src={producto.foto_url}
+            src={direccionDeFoto(producto.foto)}
             alt={producto.nombre}
             width={300}
             height={300}
             className="row-span-4 aspect-square w-full self-start rounded-lg bg-photo object-cover sm:self-auto"
           />
-          <h2 className="font-semibold leading-snug sm:mt-3">{producto.nombre}</h2>
-          <p className="mt-1 line-clamp-2 text-sm text-muted">{producto.descripcion}</p>
+          <h2 className="font-semibold leading-snug wrap-anywhere sm:mt-3">{producto.nombre}</h2>
+          <p className="mt-1 text-sm wrap-anywhere text-muted">{producto.descripcion}</p>
           <p className="mt-auto pt-2 font-semibold tabular-nums">
             {soles(producto.precio_centimos)}
           </p>

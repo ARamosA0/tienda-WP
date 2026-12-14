@@ -48,7 +48,7 @@ export function Carrito({
             <ul className="mt-4 divide-y divide-line">
               {enCarrito.map((producto) => (
                 <li key={producto.id} className="py-4">
-                  <p className="font-medium leading-snug">{producto.nombre}</p>
+                  <p className="font-medium leading-snug wrap-anywhere">{producto.nombre}</p>
                   <div className="mt-2 flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <button

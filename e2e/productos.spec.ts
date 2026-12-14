@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { createClient } from "@supabase/supabase-js";
 import { admin, borrarCuentasCreadas, CLAVE, crearCuenta, linkNuevo, whatsappNuevo } from "./ayudantes";
 
 // Una foto PNG de 1 × 1 píxel.
@@ -53,6 +54,12 @@ async function cuantosProductos(tiendaId: number) {
   return count;
 }
 
+async function cuantasFotos(tiendaId: number) {
+  const { data, error } = await admin.storage.from("fotos").list(String(tiendaId));
+  if (error) throw error;
+  return data.length;
+}
+
 test.afterEach(borrarCuentasCreadas);
 
 test("un producto de mi tienda aparece como fila en la tabla de mi panel con su foto, nombre, precio en soles y fecha de subida", async ({
@@ -64,7 +71,7 @@ test("un producto de mi tienda aparece como fila en la tabla de mi panel con su 
     nombre: "Polo rojo",
     descripcion: "Polo de algodón, talla M",
     precio_centimos: 3550,
-    foto_url: "/demo/producto.svg",
+    foto: "/demo/producto.svg",
     // En Lima todavía es el 9 de diciembre, a las 10 de la noche.
     creado_en: "2026-12-10T03:00:00Z",
   });
@@ -115,7 +122,7 @@ test("la tabla muestra 10 productos por página, y 'Siguiente' lleva a la págin
       nombre: `Producto ${i + 1}`,
       descripcion: "",
       precio_centimos: 1000,
-      foto_url: "/demo/producto.svg",
+      foto: "/demo/producto.svg",
     })),
   );
   if (error) throw error;
@@ -144,13 +151,47 @@ test("una página que no existe lleva a la página 1", async ({ page }) => {
     nombre: "Polo rojo",
     descripcion: "",
     precio_centimos: 3550,
-    foto_url: "/demo/producto.svg",
+    foto: "/demo/producto.svg",
   });
   if (error) throw error;
 
   await page.goto("/panel?pagina=99");
 
   await expect(page).toHaveURL("/panel");
+  await expect(page.getByRole("row").filter({ hasText: "Polo rojo" })).toBeVisible();
+});
+
+test("con 10 productos, la página 2 lleva a la página 1", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const { error } = await admin.from("productos").insert(
+    Array.from({ length: 10 }, (_, i) => ({
+      tienda_id: tienda.id,
+      nombre: `Producto ${i + 1}`,
+      descripcion: "",
+      precio_centimos: 1000,
+      foto: "/demo/producto.svg",
+    })),
+  );
+  if (error) throw error;
+
+  await page.goto("/panel?pagina=2");
+
+  await expect(page).toHaveURL("/panel");
+  await expect(page.getByRole("row").filter({ has: page.getByRole("img") })).toHaveCount(10);
+});
+
+test("los espacios alrededor del nombre no cuentan, ni al buscar ni al guardar", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const dialogo = await enviarProducto(page, { nombre: " Polo rojo ", precio: " 35.50 " });
+  await expect(dialogo).toBeHidden();
+  const { data: productos } = await admin.from("productos").select("nombre").eq("tienda_id", tienda.id);
+  expect(productos).toEqual([{ nombre: "Polo rojo" }]);
+
+  // El teclado del celular agrega un espacio al aceptar una sugerencia.
+  await page.getByRole("searchbox", { name: "Buscar por nombre" }).fill("rojo ");
+  await page.getByRole("button", { name: "Buscar" }).click();
+
+  await expect(page).toHaveURL(/nombre=rojo/);
   await expect(page.getByRole("row").filter({ hasText: "Polo rojo" })).toBeVisible();
 });
 
@@ -164,7 +205,7 @@ test("buscar por nombre muestra solo los productos que lo contienen, sin importa
       nombre,
       descripcion: "",
       precio_centimos: 1000,
-      foto_url: "/demo/producto.svg",
+      foto: "/demo/producto.svg",
     })),
   );
   if (error) throw error;
@@ -192,7 +233,7 @@ test("el botón 'Buscar' hace la búsqueda", async ({ page }) => {
       nombre,
       descripcion: "",
       precio_centimos: 1000,
-      foto_url: "/demo/producto.svg",
+      foto: "/demo/producto.svg",
     })),
   );
   if (error) throw error;
@@ -220,7 +261,7 @@ test("por defecto la tabla muestra primero los más recientes, y se puede ordena
       tienda_id: tienda.id,
       descripcion: "",
       precio_centimos: 1000,
-      foto_url: "/demo/producto.svg",
+      foto: "/demo/producto.svg",
     })),
   );
   if (error) throw error;
@@ -245,7 +286,7 @@ test("al volver atrás, el buscador y el selector coinciden con la tabla", async
       tienda_id: tienda.id,
       descripcion: "",
       precio_centimos: 1000,
-      foto_url: "/demo/producto.svg",
+      foto: "/demo/producto.svg",
     })),
   );
   if (error) throw error;
@@ -282,7 +323,7 @@ test("ordenar por precio muestra los productos de menor a mayor y de mayor a men
       ...producto,
       tienda_id: tienda.id,
       descripcion: "",
-      foto_url: "/demo/producto.svg",
+      foto: "/demo/producto.svg",
     })),
   );
   if (error) throw error;
@@ -306,7 +347,7 @@ test("en el celular, la tabla no se desborda hacia los lados", async ({ page }) 
     nombre: "PoloDeAlgodónPeinadoConEstampadoEdiciónLimitadaVerano2026",
     descripcion: "",
     precio_centimos: 1234550,
-    foto_url: "/demo/producto.svg",
+    foto: "/demo/producto.svg",
   });
   if (error) throw error;
   await page.reload();
@@ -322,7 +363,7 @@ test("una búsqueda sin resultados muestra 'No hay productos con ese nombre'", a
     nombre: "Gorra",
     descripcion: "",
     precio_centimos: 2500,
-    foto_url: "/demo/producto.svg",
+    foto: "/demo/producto.svg",
   });
   if (error) throw error;
   await page.reload();
@@ -358,6 +399,7 @@ test("un precio de 0 muestra qué corregir y el producto no se guarda", async ({
     dialogo.getByText("El precio debe ser mayor a 0, con hasta 2 decimales."),
   ).toBeVisible();
   expect(await cuantosProductos(tienda.id)).toBe(0);
+  expect(await cuantasFotos(tienda.id)).toBe(0);
 
   // Lo que escribió sigue ahí, también la foto: corrige el precio y guarda.
   await expect(dialogo.getByLabel("Nombre")).toHaveValue("Polo rojo");
@@ -395,8 +437,102 @@ test("un precio con más de 2 decimales muestra qué corregir y el producto no s
   ).toBeVisible();
   expect(await cuantosProductos(tienda.id)).toBe(0);
   // Se revisa antes de subir la foto: no queda ninguna sin producto.
-  const { data: fotos } = await admin.storage.from("fotos").list(String(tienda.id));
-  expect(fotos).toEqual([]);
+  expect(await cuantasFotos(tienda.id)).toBe(0);
+});
+
+test("un precio que no entra en la base de datos muestra que es demasiado alto", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+
+  const dialogo = await enviarProducto(page, { precio: "99999999" });
+
+  await expect(dialogo.getByText("El precio es demasiado alto.")).toBeVisible();
+  expect(await cuantosProductos(tienda.id)).toBe(0);
+  expect(await cuantasFotos(tienda.id)).toBe(0);
+});
+
+test("si se corta la conexión al subir la foto, el diálogo sigue abierto con lo escrito y deja guardar otra vez", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await page.route("**/storage/v1/object/fotos/**", (ruta) => ruta.abort());
+
+  const dialogo = await enviarProducto(page);
+
+  await expect(
+    dialogo.getByText("No pudimos guardar el producto. Revisa tu conexión e intenta de nuevo."),
+  ).toBeVisible();
+  await expect(dialogo.getByLabel("Nombre")).toHaveValue("Polo rojo");
+  expect(await cuantosProductos(tienda.id)).toBe(0);
+
+  await page.unroute("**/storage/v1/object/fotos/**");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialogo).toBeHidden();
+  expect(await cuantosProductos(tienda.id)).toBe(1);
+});
+
+test("si se corta la conexión antes de guardar el producto, al intentar de nuevo no se sube otra foto", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await page.route("**/panel", (ruta) => ruta.abort());
+
+  const dialogo = await enviarProducto(page);
+  await expect(dialogo.getByText("No pudimos guardar el producto.")).toBeVisible();
+
+  await page.unroute("**/panel");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialogo).toBeHidden();
+  expect(await cuantosProductos(tienda.id)).toBe(1);
+  expect(await cuantasFotos(tienda.id)).toBe(1);
+});
+
+test("si el producto se guardó pero la respuesta no llegó, al intentar de nuevo no se repite", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  // El servidor recibe el producto y lo guarda, pero la respuesta se pierde.
+  await page.route("**/panel", async (ruta) => {
+    await ruta.fetch();
+    await ruta.abort();
+  });
+
+  const dialogo = await enviarProducto(page);
+  await expect(dialogo.getByText("No pudimos guardar el producto.")).toBeVisible();
+  expect(await cuantosProductos(tienda.id)).toBe(1);
+
+  await page.unroute("**/panel");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialogo).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "Polo rojo" })).toHaveCount(1);
+  expect(await cuantosProductos(tienda.id)).toBe(1);
+});
+
+test("mientras se guarda, el diálogo no se puede cerrar con 'Cancelar' ni con Esc", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  // La foto no termina de subir hasta que la prueba lo diga.
+  let terminarSubida = () => {};
+  const subida = new Promise<void>((resolver) => (terminarSubida = resolver));
+  await page.route("**/storage/v1/object/fotos/**", async (ruta) => {
+    await subida;
+    await ruta.continue();
+  });
+
+  const dialogo = await enviarProducto(page);
+
+  await expect(dialogo.getByRole("button", { name: "Cancelar" })).toBeDisabled();
+  // Dos veces: el navegador puede ignorar a la página en el segundo Esc.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(dialogo).toBeVisible();
+
+  terminarSubida();
+  await expect(dialogo).toBeHidden();
+  expect(await cuantosProductos(tienda.id)).toBe(1);
+
+  // Sin nada guardándose, vuelve a cerrarse con Esc.
+  await page.getByRole("button", { name: "Agregar producto" }).click();
+  await page.keyboard.press("Escape");
+  await expect(dialogo).toBeHidden();
 });
 
 test("sin nombre o sin foto, el formulario no se envía y el producto no se guarda", async ({
@@ -430,6 +566,7 @@ test("un nombre con solo espacios muestra 'Escribe el nombre del producto.' y no
 
   await expect(dialogo.getByText("Escribe el nombre del producto.")).toBeVisible();
   expect(await cuantosProductos(tienda.id)).toBe(0);
+  expect(await cuantasFotos(tienda.id)).toBe(0);
 });
 
 test("una foto GIF muestra que debe ser JPG, PNG o WebP, y el producto no se guarda", async ({
@@ -456,4 +593,92 @@ test("una foto de más de 5 MB muestra que debe pesar hasta 5 MB, y el producto 
 
   await expect(dialogo.getByText("La foto debe pesar hasta 5 MB.")).toBeVisible();
   expect(await cuantosProductos(tienda.id)).toBe(0);
+});
+
+// Dos dueños con su tienda, y un cliente de Supabase con la sesión del primero:
+// así se prueban las reglas de acceso sin pasar por la app.
+async function dosDuenos() {
+  const [dueno, otroDueno] = [await crearCuenta(), await crearCuenta()];
+  const { data: tiendas, error } = await admin
+    .from("tiendas")
+    .insert(
+      [dueno, otroDueno].map((cuenta) => ({
+        slug: linkNuevo(),
+        whatsapp: `+51${whatsappNuevo()}`,
+        dueno_id: cuenta.id,
+      })),
+    )
+    .select("id, dueno_id");
+  if (error) throw error;
+
+  const comoDueno = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    { auth: { persistSession: false } },
+  );
+  const { error: errorAlEntrar } = await comoDueno.auth.signInWithPassword({
+    email: dueno.email!,
+    password: CLAVE,
+  });
+  if (errorAlEntrar) throw errorAlEntrar;
+
+  const idDe = (cuentaId: string): number => tiendas.find((t) => t.dueno_id === cuentaId)!.id;
+  return { comoDueno, suTienda: idDe(dueno.id), otraTienda: idDe(otroDueno.id) };
+}
+
+test("con su sesión, un dueño no puede agregar un producto a la tienda de otro dueño", async () => {
+  const { comoDueno, suTienda, otraTienda } = await dosDuenos();
+  const agregarEn = (tienda_id: number) =>
+    comoDueno.from("productos").insert({
+      tienda_id,
+      nombre: "Polo rojo",
+      descripcion: "",
+      precio_centimos: 3550,
+      foto: "/demo/producto.svg",
+    });
+
+  expect((await agregarEn(otraTienda)).error).not.toBeNull();
+  expect(await cuantosProductos(otraTienda)).toBe(0);
+
+  // En la suya sí: lo que se rechaza es la tienda, no el producto.
+  expect((await agregarEn(suTienda)).error).toBeNull();
+});
+
+test("con su sesión, un dueño no puede subir una foto a la carpeta de la tienda de otro dueño", async () => {
+  const { comoDueno, suTienda, otraTienda } = await dosDuenos();
+  const subirA = (tiendaId: number) =>
+    comoDueno.storage
+      .from("fotos")
+      .upload(`${tiendaId}/polo`, FOTO_PNG.buffer, { contentType: "image/png" });
+
+  expect((await subirA(otraTienda)).error).not.toBeNull();
+  const { data: fotos } = await admin.storage.from("fotos").list(String(otraTienda));
+  expect(fotos).toEqual([]);
+
+  // En la suya sí: lo que se rechaza es la carpeta, no la foto.
+  expect((await subirA(suTienda)).error).toBeNull();
+});
+
+test("con su sesión, un dueño solo puede guardar fotos de la carpeta de su tienda", async () => {
+  const { comoDueno, suTienda, otraTienda } = await dosDuenos();
+  const agregarCon = (foto: string) =>
+    comoDueno.from("productos").insert({
+      tienda_id: suTienda,
+      nombre: "Polo rojo",
+      descripcion: "",
+      precio_centimos: 3550,
+      foto,
+    });
+
+  for (const foto of [
+    "https://example.com/polo.png",
+    `https://example.com/${suTienda}/${crypto.randomUUID()}`,
+    `${otraTienda}/${crypto.randomUUID()}`,
+    `${suTienda}/../${otraTienda}/polo`,
+  ]) {
+    const { error } = await agregarCon(foto);
+    expect(error?.message, foto).toContain('"productos_foto_en_su_carpeta"');
+  }
+
+  expect((await agregarCon(`${suTienda}/${crypto.randomUUID()}`)).error).toBeNull();
 });

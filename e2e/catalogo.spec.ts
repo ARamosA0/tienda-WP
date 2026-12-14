@@ -1,4 +1,26 @@
 import { test, expect } from "@playwright/test";
+import { admin, borrarCuentasCreadas, crearCuenta, linkNuevo, whatsappNuevo } from "./ayudantes";
+
+// Crea una tienda con un solo producto, para los datos que no tiene tienda-demo. Devuelve su link.
+async function tiendaConProducto(producto: { nombre: string; descripcion: string }) {
+  const cuenta = await crearCuenta();
+  const { data: tienda, error } = await admin
+    .from("tiendas")
+    .insert({ slug: linkNuevo(), whatsapp: `+51${whatsappNuevo()}`, dueno_id: cuenta.id })
+    .select("id, slug")
+    .single();
+  if (error) throw error;
+  const { error: errorProducto } = await admin.from("productos").insert({
+    ...producto,
+    tienda_id: tienda.id,
+    precio_centimos: 1234550,
+    foto: "/demo/producto.svg",
+  });
+  if (errorProducto) throw errorProducto;
+  return tienda.slug as string;
+}
+
+test.afterEach(borrarCuentasCreadas);
 
 test("muestra los productos de la tienda con foto, descripción y precio", async ({ page }) => {
   await page.goto("/tienda-demo");
@@ -178,4 +200,31 @@ test("una tienda sin número de WhatsApp no deja enviar el pedido", async ({ pag
   const carrito = page.getByRole("region", { name: "Carrito" });
   await expect(carrito.getByText("La tienda no está recibiendo pedidos por ahora.")).toBeVisible();
   await expect(carrito.getByRole("link", { name: "Enviar pedido por WhatsApp" })).toHaveCount(0);
+});
+
+for (const ancho of [360, 1280]) {
+  test(`un nombre largo sin espacios no desborda el catálogo ni el carrito en una pantalla de ${ancho} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: ancho, height: 740 });
+    const largo = "PoloDeAlgodónPeinadoConEstampadoEdiciónLimitadaVerano2026";
+    const link = await tiendaConProducto({ nombre: largo, descripcion: `https://${largo}.example.com` });
+    await page.goto(`/${link}`);
+
+    await page.getByRole("button", { name: "Agregar" }).click();
+
+    await expect(page.getByRole("region", { name: "Carrito" }).getByText(largo)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(ancho);
+  });
+}
+
+test("una descripción larga se lee completa en el catálogo", async ({ page }) => {
+  const descripcion = `${"Polo de algodón peinado, cuello redondo y costura doble. ".repeat(8)}No incluye envío a provincia.`;
+  const link = await tiendaConProducto({ nombre: "Polo rojo", descripcion });
+  await page.goto(`/${link}`);
+
+  const texto = page.getByText("No incluye envío a provincia.");
+  await expect(texto).toBeVisible();
+  // Nada queda escondido debajo del borde del párrafo.
+  expect(await texto.evaluate((p) => p.scrollHeight - p.clientHeight)).toBeLessThanOrEqual(0);
 });

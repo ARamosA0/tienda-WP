@@ -15,6 +15,7 @@ export function FormularioRegistro() {
         name="contrasena"
         type="password"
         required
+        minLength={6}
         autoComplete="new-password"
       />
       {error && (

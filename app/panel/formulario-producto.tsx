@@ -2,7 +2,8 @@
 
 import { useRef, useState, useTransition, type FormEvent } from "react";
 import { Campo } from "@/components/campo";
-import { MENSAJE_PRECIO, precioEnCentimos } from "@/lib/precio";
+import { errorDePrecio } from "@/lib/precio";
+import { MENSAJE_NOMBRE } from "@/lib/producto";
 import { clienteSupabaseNavegador } from "@/lib/supabase/navegador";
 import { agregarProducto } from "./acciones";
 
@@ -15,6 +16,8 @@ const mensajesFoto: Record<string, string> = {
 // Botón "Agregar producto" que abre el formulario en un diálogo (pantalla completa en el celular).
 export function FormularioProducto({ tiendaId }: { tiendaId: number }) {
   const dialogo = useRef<HTMLDialogElement>(null);
+  // Ruta de la foto elegida si ya se subió: al intentar de nuevo no se sube otra copia.
+  const fotoSubida = useRef<string>(null);
   const [error, setError] = useState<string | null>(null);
   const [guardando, startTransition] = useTransition();
 
@@ -23,34 +26,43 @@ export function FormularioProducto({ tiendaId }: { tiendaId: number }) {
   function guardar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     const formulario = evento.currentTarget;
-    // En una transición, un error inesperado llega a la página de error.
     startTransition(async () => {
-      const mensaje = await subirFotoYAgregar(new FormData(formulario));
+      const mensaje = await subirFotoYAgregar(new FormData(formulario)).catch((error) => {
+        // Se cortó la conexión o es un error que no se espera: el diálogo sigue abierto con lo escrito.
+        console.error(error);
+        return "No pudimos guardar el producto. Revisa tu conexión e intenta de nuevo.";
+      });
       setError(mensaje);
       if (mensaje) return;
       formulario.reset();
+      fotoSubida.current = null;
       dialogo.current?.close();
     });
   }
 
   // Primero sube la foto a la carpeta de la tienda y después guarda el producto
-  // con su dirección pública. Devuelve el mensaje de error, o null si lo guardó.
+  // con la ruta de su foto. Devuelve el mensaje de error, o null si lo guardó.
   async function subirFotoYAgregar(formulario: FormData) {
-    // Antes de subir la foto, para no dejarla sin producto. Que sea mayor a 0 lo revisa la base.
-    if (precioEnCentimos(String(formulario.get("precio"))) === null) return MENSAJE_PRECIO;
+    // Se revisa antes de subir la foto, para no dejarla sin producto.
+    if (!String(formulario.get("nombre")).trim()) return MENSAJE_NOMBRE;
+    const errorPrecio = errorDePrecio(String(formulario.get("precio")));
+    if (errorPrecio) return errorPrecio;
 
-    const supabase = clienteSupabaseNavegador();
-    const ruta = `${tiendaId}/${crypto.randomUUID()}`;
-    const { error } = await supabase.storage.from("fotos").upload(ruta, formulario.get("foto") as File);
-    if (error) {
-      const mensaje = "code" in error && mensajesFoto[String(error.code)];
-      if (mensaje) return mensaje;
-      throw error;
+    if (!fotoSubida.current) {
+      const ruta = `${tiendaId}/${crypto.randomUUID()}`;
+      const { error } = await clienteSupabaseNavegador()
+        .storage.from("fotos")
+        .upload(ruta, formulario.get("foto") as File);
+      if (error) {
+        const mensaje = "code" in error && mensajesFoto[String(error.code)];
+        if (mensaje) return mensaje;
+        throw error;
+      }
+      fotoSubida.current = ruta;
     }
 
-    formulario.delete("foto");
     formulario.set("tienda_id", String(tiendaId));
-    formulario.set("foto_url", supabase.storage.from("fotos").getPublicUrl(ruta).data.publicUrl);
+    formulario.set("foto", fotoSubida.current);
     return agregarProducto(formulario);
   }
 
@@ -64,6 +76,9 @@ export function FormularioProducto({ tiendaId }: { tiendaId: number }) {
       </button>
       <dialog
         ref={dialogo}
+        // Mientras se guarda no se cierra con Esc. onCancel es para los navegadores sin closedby.
+        closedby={guardando ? "none" : "closerequest"}
+        onCancel={(evento) => guardando && evento.preventDefault()}
         aria-labelledby="titulo-agregar-producto"
         className="m-0 h-dvh max-h-none w-full max-w-none p-4 backdrop:bg-ink/40 sm:m-auto sm:h-fit sm:max-w-md sm:rounded-xl sm:p-6"
       >
@@ -71,7 +86,16 @@ export function FormularioProducto({ tiendaId }: { tiendaId: number }) {
           Agregar producto
         </h2>
         <form onSubmit={guardar} className="mt-6 flex flex-col gap-5">
-          <Campo etiqueta="Foto" name="foto" type="file" accept="image/jpeg,image/png,image/webp" required />
+          <Campo
+            etiqueta="Foto"
+            name="foto"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            required
+            onChange={() => {
+              fotoSubida.current = null;
+            }}
+          />
           <Campo etiqueta="Nombre" name="nombre" required />
           <Campo etiqueta="Descripción" name="descripcion" />
           <Campo etiqueta="Precio" prefijo="S/" name="precio" inputMode="decimal" required placeholder="35.50" />
@@ -88,8 +112,9 @@ export function FormularioProducto({ tiendaId }: { tiendaId: number }) {
           </button>
           <button
             type="button"
+            disabled={guardando}
             onClick={() => dialogo.current?.close()}
-            className="h-12 rounded-lg text-sm font-medium text-muted hover:text-ink"
+            className="h-12 rounded-lg text-sm font-medium text-muted hover:text-ink disabled:opacity-50"
           >
             Cancelar
           </button>

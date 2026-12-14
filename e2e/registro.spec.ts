@@ -46,6 +46,57 @@ test("registrarse con un correo que ya tiene cuenta muestra un error", async ({ 
   await expect(page).toHaveURL("/registro");
 });
 
+test("con una contraseña de menos de 6 caracteres, el registro no se envía", async ({ page }) => {
+  await page.goto("/registro");
+  await page.getByLabel("Correo").fill(correoNuevo());
+  await page.getByLabel("Contraseña").fill("12345");
+  await page.getByRole("button", { name: "Crear cuenta" }).click();
+
+  // El navegador señala el campo, con su propio mensaje.
+  const porCorregir = page.locator("input:invalid");
+  await expect(porCorregir).toHaveAccessibleName("Contraseña");
+  await expect(porCorregir).toBeFocused();
+});
+
+test("si Supabase rechaza la contraseña, el registro muestra qué corregir", async ({
+  page,
+}) => {
+  await page.goto("/registro");
+  // Sin la revisión del navegador, para que responda Supabase.
+  await page.locator("form").evaluate((formulario: HTMLFormElement) => {
+    formulario.noValidate = true;
+  });
+
+  await page.getByLabel("Correo").fill(correoNuevo());
+  await page.getByLabel("Contraseña").fill("12345");
+  await page.getByRole("button", { name: "Crear cuenta" }).click();
+  await expect(
+    page.getByText("Elige una contraseña más segura, de 6 caracteres o más."),
+  ).toBeVisible();
+
+  // Supabase acepta hasta 72 caracteres.
+  await page.getByLabel("Correo").fill(correoNuevo());
+  await page.getByLabel("Contraseña").fill("a".repeat(73));
+  await page.getByRole("button", { name: "Crear cuenta" }).click();
+  await expect(page.getByText("Revisa el correo y la contraseña: uno no es válido.")).toBeVisible();
+});
+
+test("si se corta la conexión al registrarse, la página de error está en español y deja intentar de nuevo", async ({
+  page,
+}) => {
+  await page.goto("/registro");
+  await page.route("**/registro", (ruta) => ruta.abort());
+  await page.getByLabel("Correo").fill(correoNuevo());
+  await page.getByLabel("Contraseña").fill(CLAVE);
+  await page.getByRole("button", { name: "Crear cuenta" }).click();
+
+  await expect(page.getByRole("heading", { name: "Algo salió mal" })).toBeVisible();
+
+  await page.unroute("**/registro");
+  await page.getByRole("button", { name: "Intentar de nuevo" }).click();
+  await expect(page.getByRole("button", { name: "Crear cuenta" })).toBeVisible();
+});
+
 test("crear la tienda con su link y su WhatsApp lleva al catálogo en ese link", async ({
   page,
 }) => {
@@ -67,13 +118,59 @@ test("un link que ya usa otra tienda muestra 'Ese link ya está en uso'", async 
   await expect(page).toHaveURL("/panel");
 });
 
-test("un WhatsApp sin 8 o 9 dígitos muestra un error", async ({ page }) => {
+// Le falta un dígito al celular, es muy corto o tiene 9 dígitos sin ser celular.
+for (const numero of ["95288538", "12345", "123456789"]) {
+  test(`el WhatsApp ${numero}, que no es de Perú, muestra cómo escribirlo`, async ({ page }) => {
+    await registrarDueno(page);
+
+    await enviarTienda(page, linkNuevo(), numero);
+
+    await expect(
+      page.getByText("Escribe un celular de 9 dígitos que empiece con 9, o un fijo de 8 con el código de su ciudad."),
+    ).toBeVisible();
+    await expect(page).toHaveURL("/panel");
+  });
+}
+
+test("un WhatsApp escrito con espacios se guarda solo con sus dígitos", async ({ page }) => {
+  const link = linkNuevo();
+  const numero = whatsappNuevo();
   await registrarDueno(page);
 
-  await enviarTienda(page, linkNuevo(), "12345");
+  await enviarTienda(page, link, ` ${numero.slice(0, 3)} ${numero.slice(3, 6)} ${numero.slice(6)} `);
 
-  await expect(page.getByText("El WhatsApp debe tener 8 o 9 dígitos.")).toBeVisible();
-  await expect(page).toHaveURL("/panel");
+  await expect(page).toHaveURL(`/${link}`);
+  const { data: tienda } = await admin.from("tiendas").select("whatsapp").eq("slug", link).single();
+  expect(tienda!.whatsapp).toBe(`+51${numero}`);
+});
+
+test("volver atrás después de crear la tienda muestra la tienda, no el formulario para crearla", async ({
+  page,
+}) => {
+  const link = linkNuevo();
+  await registrarDueno(page);
+  await enviarTienda(page, link, whatsappNuevo());
+  await expect(page).toHaveURL(`/${link}`);
+
+  await page.goBack();
+
+  await expect(page.getByRole("heading", { name: "Tu tienda", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Crear tienda" })).toHaveCount(0);
+});
+
+test("crear otra tienda desde una pestaña vieja muestra que ya tienes una", async ({ page }) => {
+  await registrarDueno(page);
+  const pestanaVieja = await page.context().newPage();
+  await pestanaVieja.goto("/panel");
+  const link = linkNuevo();
+  await enviarTienda(page, link, whatsappNuevo());
+  await expect(page).toHaveURL(`/${link}`);
+
+  await enviarTienda(pestanaVieja, linkNuevo(), whatsappNuevo());
+
+  await expect(
+    pestanaVieja.getByText("Ya tienes una tienda. Recarga la página para verla."),
+  ).toBeVisible();
 });
 
 test("un WhatsApp que ya usa otra tienda muestra 'Ese número ya lo usa otra tienda'", async ({
@@ -166,6 +263,25 @@ test("entrar con una contraseña incorrecta muestra 'Correo o contraseña incorr
 
   await expect(page.getByText("Correo o contraseña incorrectos.")).toBeVisible();
   await expect(page).toHaveURL("/entrar");
+});
+
+test("entrar sin haber confirmado el correo muestra que falta confirmarlo", async ({ page }) => {
+  const correo = correoNuevo();
+  const { error } = await admin.auth.admin.createUser({
+    email: correo,
+    password: CLAVE,
+    email_confirm: false,
+  });
+  if (error) throw error;
+
+  await page.goto("/entrar");
+  await page.getByLabel("Correo").fill(correo);
+  await page.getByLabel("Contraseña").fill(CLAVE);
+  await page.getByRole("button", { name: "Entrar" }).click();
+
+  await expect(
+    page.getByText("Falta confirmar tu correo. Abre el mensaje que te enviamos."),
+  ).toBeVisible();
 });
 
 test("con su sesión, un dueño no puede leer ni crear la tienda de otro dueño", async () => {

@@ -2,6 +2,7 @@ import Form from "next/form";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { soles } from "@/app/[tienda]/catalogo";
+import { direccionDeFoto } from "@/lib/producto";
 import { clienteSupabase } from "@/lib/supabase/server";
 import { SelectorOrden } from "./selector-orden";
 
@@ -21,7 +22,9 @@ const ORDENES = [
 export type SearchParams = Promise<{ pagina?: string; nombre?: string; orden?: string }>;
 
 export async function TablaProductos({ searchParams }: { searchParams: SearchParams }) {
-  const { pagina: textoPagina, nombre = "", orden: textoOrden } = await searchParams;
+  const { pagina: textoPagina, nombre: textoNombre = "", orden: textoOrden } = await searchParams;
+  // El teclado del celular agrega un espacio al aceptar una sugerencia.
+  const nombre = textoNombre.trim();
   const orden = ORDENES.find(({ valor }) => valor === textoOrden) ?? ORDENES[0];
   // La página viene de la dirección: cualquier cosa que no sea un número cuenta como la 1.
   const pagina = Math.max(1, Math.floor(Number(textoPagina)) || 1);
@@ -40,15 +43,16 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
   // La regla de acceso solo deja ver los productos de la tienda del dueño.
   let consulta = supabase
     .from("productos")
-    .select("id, nombre, precio_centimos, foto_url, creado_en", { count: "exact" });
+    .select("id, nombre, precio_centimos, foto, creado_en", { count: "exact" });
   if (nombre) consulta = consulta.ilike("nombre", `%${nombre}%`);
   const { data: productos, count, error } = await consulta
     .order(orden.columna, { ascending: orden.ascending })
     // Desempate: sin él, dos productos iguales podrían repetirse o faltar entre páginas.
     .order("id", { ascending: orden.ascending })
     .range(desde, desde + POR_PAGINA - 1);
-  // PGRST103: la página pasa del último producto (la dirección se editó o se quitaron productos).
-  if (error?.code === "PGRST103") redirect(direccion(1));
+  // La página pasa del último producto (la dirección se editó o se quitaron productos).
+  // Supabase responde PGRST103, o una lista vacía si la página empieza justo donde terminan.
+  if (error?.code === "PGRST103" || (pagina > 1 && productos?.length === 0)) redirect(direccion(1));
   if (error) throw error;
   const paginas = Math.ceil((count ?? 0) / POR_PAGINA);
 
@@ -98,7 +102,7 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
               <td className="row-span-2 sm:w-16 sm:py-3 sm:pr-3">
                 {/* eslint-disable-next-line @next/next/no-img-element -- igual que en el catálogo */}
                 <img
-                  src={producto.foto_url}
+                  src={direccionDeFoto(producto.foto)}
                   alt={producto.nombre}
                   width={56}
                   height={56}
