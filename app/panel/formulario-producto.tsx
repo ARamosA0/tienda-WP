@@ -6,6 +6,12 @@ import { MENSAJE_PRECIO, precioEnCentimos } from "@/lib/precio";
 import { clienteSupabaseNavegador } from "@/lib/supabase/navegador";
 import { agregarProducto } from "./acciones";
 
+// Códigos con los que el almacenamiento rechaza una foto (límites en supabase/migrations).
+const mensajesFoto: Record<string, string> = {
+  InvalidMimeType: "La foto debe ser JPG, PNG o WebP.",
+  EntityTooLarge: "La foto debe pesar hasta 5 MB.",
+};
+
 // Botón "Agregar producto" que abre el formulario en un diálogo (pantalla completa en el celular).
 export function FormularioProducto({ tiendaId }: { tiendaId: number }) {
   const dialogo = useRef<HTMLDialogElement>(null);
@@ -36,7 +42,11 @@ export function FormularioProducto({ tiendaId }: { tiendaId: number }) {
     const supabase = clienteSupabaseNavegador();
     const ruta = `${tiendaId}/${crypto.randomUUID()}`;
     const { error } = await supabase.storage.from("fotos").upload(ruta, formulario.get("foto") as File);
-    if (error) throw error;
+    if (error) {
+      const mensaje = "code" in error && mensajesFoto[String(error.code)];
+      if (mensaje) return mensaje;
+      throw error;
+    }
 
     formulario.delete("foto");
     formulario.set("tienda_id", String(tiendaId));

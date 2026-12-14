@@ -431,3 +431,29 @@ test("un nombre con solo espacios muestra 'Escribe el nombre del producto.' y no
   await expect(dialogo.getByText("Escribe el nombre del producto.")).toBeVisible();
   expect(await cuantosProductos(tienda.id)).toBe(0);
 });
+
+test("una foto GIF muestra que debe ser JPG, PNG o WebP, y el producto no se guarda", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+
+  const dialogo = await enviarProducto(page, {
+    foto: { name: "polo.gif", mimeType: "image/gif", buffer: Buffer.from("GIF89a") },
+  });
+
+  await expect(dialogo.getByText("La foto debe ser JPG, PNG o WebP.")).toBeVisible();
+  expect(await cuantosProductos(tienda.id)).toBe(0);
+});
+
+test("una foto de más de 5 MB muestra que debe pesar hasta 5 MB, y el producto no se guarda", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+
+  const dialogo = await enviarProducto(page, {
+    foto: { ...FOTO_PNG, buffer: Buffer.alloc(5 * 1024 * 1024 + 1) },
+  });
+
+  await expect(dialogo.getByText("La foto debe pesar hasta 5 MB.")).toBeVisible();
+  expect(await cuantosProductos(tienda.id)).toBe(0);
+});
