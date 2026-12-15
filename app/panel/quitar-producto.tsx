@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState, useTransition } from "react";
 import { sesionTerminada } from "@/lib/supabase/navegador";
-import { quitarProducto } from "./acciones";
+import { quitarProducto, recargar } from "./acciones";
 
 // Botón "Quitar" de una fila. Antes de borrar, pide confirmar en un diálogo.
 export function QuitarProducto({ id, nombre }: { id: number; nombre: string }) {
@@ -41,7 +41,10 @@ export function QuitarProducto({ id, nombre }: { id: number; nombre: string }) {
         // Mientras se borra no se cierra con Esc. onCancel es para los navegadores sin closedby.
         closedby={quitando ? "none" : "closerequest"}
         onCancel={(evento) => quitando && evento.preventDefault()}
-        onClose={() => setError(null)}
+        onClose={() => {
+          if (error) recargar().catch(console.error);
+          setError(null);
+        }}
         aria-labelledby={idTitulo}
         className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-xl p-6 backdrop:bg-ink/40"
       >

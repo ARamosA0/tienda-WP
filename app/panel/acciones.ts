@@ -143,3 +143,21 @@ export async function quitarProducto(id: number) {
   }
   refresh();
 }
+
+// Recibe cómo tiene que quedar, no "lo contrario": una pestaña vieja no debe invertirlo.
+export async function cambiarActivo(id: number, activo: boolean) {
+  const supabase = await clienteSupabase();
+  // La regla de acceso solo deja cambiar los productos de la tienda del dueño.
+  const { error } = await supabase.from("productos").update({ activo }).eq("id", id);
+  if (error) throw error;
+  refresh();
+}
+
+// Para después de un intento que falló: pudo guardarse sin que llegara la respuesta.
+// No es router.refresh() porque, sin conexión, cambia el panel por la página de error del navegador.
+export async function recargar() {
+  const supabase = await clienteSupabase();
+  const { data } = await supabase.auth.getClaims();
+  // Sin sesión, la página no puede leer la tienda y mostraría "Algo salió mal".
+  if (data) refresh();
+}

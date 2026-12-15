@@ -1,11 +1,38 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Catalogo, type Producto } from "./catalogo";
 import { Carrito } from "./carrito";
 
-export function Tienda({ productos, whatsapp }: { productos: Producto[]; whatsapp: string | null }) {
+export function Tienda({
+  slug,
+  productos,
+  whatsapp,
+}: {
+  slug: string;
+  productos: Producto[];
+  whatsapp: string | null;
+}) {
   const [cantidades, setCantidades] = useState<Record<number, number>>({});
+  const clave = `carrito:${slug}`;
+
+  // El carrito se guarda en la pestaña: sin esto se pierde al recargar o al volver de WhatsApp.
+  // Si el navegador no deja guardar (cookies bloqueadas), funciona igual hasta salir de la página.
+  useEffect(() => {
+    try {
+      const guardado = sessionStorage.getItem(clave);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- el servidor no tiene sessionStorage: leerlo antes haría que su HTML no coincida
+      if (guardado) setCantidades(JSON.parse(guardado));
+    } catch {}
+  }, [clave]);
+
+  useEffect(() => {
+    // Vacío solo está al abrir, antes de leer lo guardado: al quitar un producto queda en 0.
+    if (!Object.keys(cantidades).length) return;
+    try {
+      sessionStorage.setItem(clave, JSON.stringify(cantidades));
+    } catch {}
+  }, [clave, cantidades]);
 
   function sumarUno(id: number) {
     setCantidades((actual) => ({ ...actual, [id]: (actual[id] ?? 0) + 1 }));

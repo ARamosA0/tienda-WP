@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { soles } from "@/lib/precio";
 import { direccionDeFoto } from "@/lib/producto";
 import { clienteSupabase } from "@/lib/supabase/server";
+import { CambiarActivo } from "./cambiar-activo";
 import { FormularioProducto } from "./formulario-producto";
 import { QuitarProducto } from "./quitar-producto";
 import { SelectorOrden } from "./selector-orden";
@@ -57,7 +58,7 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
   // La regla de acceso solo deja ver los productos de la tienda del dueño.
   let consulta = supabase
     .from("productos")
-    .select("id, tienda_id, nombre, descripcion, precio_centimos, foto, creado_en", { count: "exact" });
+    .select("id, tienda_id, nombre, descripcion, precio_centimos, foto, creado_en, activo", { count: "exact" });
   // Con una expresión regular y no con ilike: ahí %, _ y * son comodines, y * no se puede escapar.
   if (nombre) consulta = consulta.regexMatch("nombre_para_buscar", paraBuscar(nombre));
   const { data: productos, count, error } = await consulta
@@ -125,15 +126,23 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
                   alt={producto.nombre}
                   width={56}
                   height={56}
-                  className="aspect-square w-14 rounded-lg bg-photo object-cover sm:w-12"
+                  className={`aspect-square w-14 rounded-lg bg-photo object-cover sm:w-12 ${producto.activo ? "" : "opacity-40"}`}
                 />
               </td>
-              <td className="font-medium wrap-anywhere sm:py-3 sm:pr-3">{producto.nombre}</td>
+              <td className="font-medium wrap-anywhere sm:py-3 sm:pr-3">
+                {producto.nombre}{" "}
+                {!producto.activo && (
+                  <span className="inline-block rounded bg-photo px-1.5 text-xs leading-5 whitespace-nowrap text-muted">
+                    Desactivado
+                  </span>
+                )}
+              </td>
               <td className="whitespace-nowrap tabular-nums sm:py-3 sm:pr-3">{soles(producto.precio_centimos)}</td>
               <td className="text-sm whitespace-nowrap text-muted sm:py-3 sm:pr-3">{fecha.format(new Date(producto.creado_en))}</td>
               <td className="col-span-2 sm:w-0 sm:py-3">
-                <div className="mt-3 grid grid-cols-2 gap-2 sm:mt-0 sm:flex">
+                <div className="mt-3 grid grid-cols-3 gap-2 sm:mt-0 sm:grid-cols-[repeat(3,auto)]">
                   <FormularioProducto tiendaId={producto.tienda_id} producto={producto} />
+                  <CambiarActivo id={producto.id} nombre={producto.nombre} activo={producto.activo} />
                   <QuitarProducto id={producto.id} nombre={producto.nombre} />
                 </div>
               </td>

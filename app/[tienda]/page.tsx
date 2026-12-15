@@ -37,5 +37,5 @@ async function Productos({ params }: { params: Params }) {
   if (error) throw error;
   if (!data) notFound();
 
-  return <Tienda productos={data.productos} whatsapp={data.whatsapp} />;
+  return <Tienda slug={tienda} productos={data.productos} whatsapp={data.whatsapp} />;
 }

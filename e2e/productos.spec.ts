@@ -1444,3 +1444,269 @@ test("una dirección con la búsqueda repetida usa la primera", async ({ page })
   await expect(page.getByRole("row").filter({ hasText: "Polo rojo" })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "Gorra" })).toHaveCount(0);
 });
+
+// Nombre exacto: "Activar Polo rojo" también está dentro de "Desactivar Polo rojo".
+const botonDeFila = (page: Page, nombre: string) => page.getByRole("button", { name: nombre, exact: true });
+
+test("al desactivar un producto, deja de verse en el catálogo y sigue en la tabla, marcado 'Desactivado'", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page, { nombre: "Gorra" })).toBeHidden();
+  await expect(await enviarProducto(page, { nombre: "Polo rojo" })).toBeHidden();
+
+  await botonDeFila(page, "Desactivar Polo rojo").click();
+
+  const fila = page.getByRole("row").filter({ hasText: "Polo rojo" });
+  await expect(fila.getByText("Desactivado")).toBeVisible();
+  // Solo el elegido.
+  await expect(page.getByText("Desactivado")).toHaveCount(1);
+
+  await page.goto(`/${tienda.slug}`);
+  await expect(page.getByRole("article").filter({ hasText: "Gorra" })).toBeVisible();
+  await expect(page.getByRole("article").filter({ hasText: "Polo rojo" })).toHaveCount(0);
+});
+
+test("al activar un producto desactivado, vuelve al catálogo y pierde la marca", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page)).toBeHidden();
+  await botonDeFila(page, "Desactivar Polo rojo").click();
+  await expect(page.getByText("Desactivado")).toBeVisible();
+
+  await botonDeFila(page, "Activar Polo rojo").click();
+
+  await expect(page.getByText("Desactivado")).toHaveCount(0);
+  await expect(botonDeFila(page, "Desactivar Polo rojo")).toBeVisible();
+  await page.goto(`/${tienda.slug}`);
+  await expect(page.getByRole("article").filter({ hasText: "Polo rojo" })).toBeVisible();
+});
+
+test("editar un producto desactivado no lo activa", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page)).toBeHidden();
+  await botonDeFila(page, "Desactivar Polo rojo").click();
+  await expect(page.getByText("Desactivado")).toBeVisible();
+
+  await page.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  await dialogo.getByLabel("Nombre").fill("Polo azul");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialogo).toBeHidden();
+
+  await expect(page.getByRole("row").filter({ hasText: "Polo azul" }).getByText("Desactivado")).toBeVisible();
+  await page.goto(`/${tienda.slug}`);
+  await expect(page.getByRole("region", { name: "Carrito" })).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(0);
+});
+
+test("desactivar desde una pestaña vieja un producto ya desactivado lo deja desactivado", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page)).toBeHidden();
+  const otraPestana = await page.context().newPage();
+  await otraPestana.goto("/panel");
+  await botonDeFila(otraPestana, "Desactivar Polo rojo").click();
+  await expect(otraPestana.getByText("Desactivado")).toBeVisible();
+
+  await botonDeFila(page, "Desactivar Polo rojo").click();
+
+  await expect(page.getByText("Desactivado")).toBeVisible();
+  const { data } = await admin.from("productos").select("activo").eq("tienda_id", tienda.id).single();
+  expect(data?.activo).toBe(false);
+});
+
+for (const { caso, fallar, aviso } of [
+  {
+    caso: "se corta la conexión",
+    fallar: (page: Page) => page.route("**/panel", (ruta) => ruta.abort()),
+    aviso: "No pudimos desactivar el producto. Revisa tu conexión e intenta de nuevo.",
+  },
+  {
+    caso: "la sesión terminó",
+    fallar: (page: Page) => page.context().clearCookies(),
+    aviso: "Tu sesión terminó. Entra otra vez en otra pestaña y vuelve a intentarlo aquí.",
+  },
+]) {
+  test(`si ${caso} al desactivar, la fila lo avisa y el producto queda como estaba`, async ({ page }) => {
+    const tienda = await entrarComoDuenoConTienda(page);
+    await expect(await enviarProducto(page, { nombre: "Gorra" })).toBeHidden();
+    await expect(await enviarProducto(page, { nombre: "Polo rojo" })).toBeHidden();
+    await fallar(page);
+
+    await botonDeFila(page, "Desactivar Polo rojo").click();
+
+    const fila = page.getByRole("row").filter({ hasText: "Polo rojo" });
+    await expect(fila.getByText(aviso)).toBeVisible();
+    await expect(page.getByText(aviso)).toHaveCount(1);
+    await expect(page.getByText("Desactivado")).toHaveCount(0);
+    await expect(botonDeFila(page, "Desactivar Polo rojo")).toBeEnabled();
+    const { data } = await admin.from("productos").select("activo").eq("tienda_id", tienda.id);
+    expect(data).toEqual([{ activo: true }, { activo: true }]);
+  });
+}
+
+// 640 px es donde las tarjetas pasan a ser una tabla: el ancho más justo para los tres botones en línea.
+for (const ancho of [320, 640]) {
+  test(`los tres botones de un producto entran en una pantalla de ${ancho} px`, async ({ page }) => {
+    await page.setViewportSize({ width: ancho, height: 740 });
+    const tienda = await entrarComoDuenoConTienda(page);
+    const { error } = await admin.from("productos").insert(
+      ["PoloDeAlgodónPeinadoConEstampadoEdiciónLimitadaVerano2026", "Gorra"].map((nombre) => ({
+        tienda_id: tienda.id,
+        nombre,
+        descripcion: "",
+        precio_centimos: 1234550,
+        foto: "/demo/producto.svg",
+      })),
+    );
+    if (error) throw error;
+    await page.reload();
+    await botonDeFila(page, "Desactivar Gorra").click();
+    await expect(page.getByText("Desactivado")).toBeVisible();
+    // También con el aviso de que falló.
+    await page.route("**/panel", (ruta) => ruta.abort());
+    await botonDeFila(page, "Activar Gorra").click();
+    await expect(page.getByText("No pudimos activar el producto.")).toBeVisible();
+
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(ancho);
+    for (const fila of await page.getByRole("row").filter({ has: page.getByRole("img") }).all()) {
+      const botones = await fila.getByRole("button").all();
+      expect(botones).toHaveLength(3);
+      const cajas = await Promise.all(botones.map(async (boton) => (await boton.boundingBox())!));
+      // En la misma línea, y con el texto dentro de cada botón.
+      expect(new Set(cajas.map(({ y }) => y)).size).toBe(1);
+      for (const boton of botones) {
+        expect(await boton.evaluate((b) => b.scrollWidth - b.clientWidth)).toBeLessThanOrEqual(0);
+      }
+    }
+  });
+}
+
+test("con su sesión, un dueño no puede desactivar un producto de otra tienda", async () => {
+  const { comoDueno, suTienda, otraTienda } = await dosDuenos();
+  const { error } = await admin.from("productos").insert(
+    [suTienda, otraTienda].map((tienda_id) => ({
+      tienda_id,
+      nombre: "Polo rojo",
+      descripcion: "",
+      precio_centimos: 3550,
+      foto: "/demo/producto.svg",
+    })),
+  );
+  if (error) throw error;
+  const desactivarEn = (tiendaId: number) =>
+    comoDueno.from("productos").update({ activo: false }).eq("tienda_id", tiendaId).select("activo");
+  const activoEn = async (tiendaId: number) =>
+    (await admin.from("productos").select("activo").eq("tienda_id", tiendaId).single()).data?.activo;
+
+  // La base de datos no responde con un error: para este dueño, ese producto no existe.
+  expect((await desactivarEn(otraTienda)).data).toEqual([]);
+  expect(await activoEn(otraTienda)).toBe(true);
+
+  // El de su tienda sí: lo que se rechaza es la tienda, no el cambio.
+  expect((await desactivarEn(suTienda)).data).toEqual([{ activo: false }]);
+});
+
+// El servidor recibe el siguiente pedido y lo cumple, pero su respuesta no llega.
+const perderRespuesta = (page: Page) =>
+  page.route(
+    "**/panel",
+    async (ruta) => {
+      await ruta.fetch();
+      await ruta.abort();
+    },
+    { times: 1 },
+  );
+
+test("si el producto se guardó pero la respuesta no llegó, al cerrar se ve en la tabla y el siguiente se agrega aparte", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await perderRespuesta(page);
+  const dialogo = await enviarProducto(page, { nombre: "Polo rojo" });
+  await expect(dialogo.getByText("No pudimos guardar el producto.")).toBeVisible();
+
+  await dialogo.getByRole("button", { name: "Cancelar" }).click();
+
+  await expect(page.getByRole("row").filter({ hasText: "Polo rojo" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Agregar producto" }).click();
+  await expect(dialogo.getByLabel("Nombre")).toHaveValue("");
+  await expect(dialogo.getByText("No pudimos guardar el producto.")).toBeHidden();
+  await dialogo.getByRole("button", { name: "Cancelar" }).click();
+
+  await expect(await enviarProducto(page, { foto: FOTO_NUEVA, nombre: "Gorra" })).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "Gorra" })).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "Polo rojo" })).toBeVisible();
+  expect(await cuantosProductos(tienda.id)).toBe(2);
+  expect(await cuantasFotos(tienda.id)).toBe(2);
+});
+
+test("si la edición se guardó pero la respuesta no llegó, al cancelar la tabla muestra lo que quedó guardado", async ({
+  page,
+}) => {
+  await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page, { precio: "35.50" })).toBeHidden();
+  await page.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  await dialogo.getByLabel("Precio").fill("30");
+  await perderRespuesta(page);
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialogo.getByText("No pudimos guardar el producto.")).toBeVisible();
+
+  await dialogo.getByRole("button", { name: "Cancelar" }).click();
+
+  await expect(page.getByRole("row").filter({ hasText: "S/ 30.00" })).toBeVisible();
+  await page.getByRole("button", { name: "Editar" }).click();
+  await expect(dialogo.getByLabel("Precio")).toHaveValue("30.00");
+});
+
+test("si el producto se quitó pero la respuesta no llegó, al cancelar ya no está en la tabla", async ({ page }) => {
+  await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page, { nombre: "Gorra" })).toBeHidden();
+  await expect(await enviarProducto(page, { nombre: "Polo rojo" })).toBeHidden();
+  await perderRespuesta(page);
+  const dialogo = await quitarProducto(page, "Polo rojo");
+  await expect(dialogo.getByText("No pudimos quitar el producto.")).toBeVisible();
+
+  await dialogo.getByRole("button", { name: "Cancelar" }).click();
+
+  await expect(page.getByRole("row").filter({ hasText: "Polo rojo" })).toHaveCount(0);
+  await expect(page.getByRole("row").filter({ hasText: "Gorra" })).toBeVisible();
+});
+
+test("si el producto se desactivó pero la respuesta no llegó, la fila lo muestra desactivado y sin aviso", async ({
+  page,
+}) => {
+  await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page)).toBeHidden();
+  await perderRespuesta(page);
+
+  await botonDeFila(page, "Desactivar Polo rojo").click();
+
+  await expect(page.getByText("Desactivado")).toBeVisible();
+  await expect(page.getByText("No pudimos desactivar el producto.")).toBeHidden();
+  // Y al volver a activarlo, tampoco reaparece el aviso.
+  await botonDeFila(page, "Activar Polo rojo").click();
+  await expect(page.getByText("Desactivado")).toHaveCount(0);
+  await expect(page.getByText("No pudimos desactivar el producto.")).toBeHidden();
+});
+
+test("si la sesión terminó, al cancelar la edición el panel sigue igual", async ({ page }) => {
+  await entrarComoDuenoConTienda(page);
+  await expect(await enviarProducto(page)).toBeHidden();
+  await page.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  await dialogo.getByLabel("Precio").fill("30");
+  await page.context().clearCookies();
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialogo.getByText("Tu sesión terminó.")).toBeVisible();
+
+  const recarga = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/panel"));
+  await dialogo.getByRole("button", { name: "Cancelar" }).click();
+  await recarga;
+  // Un momento más: lo que se prueba es que la respuesta no cambie nada.
+  await page.waitForTimeout(500);
+
+  await expect(page.getByRole("row").filter({ hasText: "S/ 35.50" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tu tienda" })).toBeVisible();
+});

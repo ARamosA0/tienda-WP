@@ -7,7 +7,7 @@ import { Campo } from "@/components/campo";
 import { errorDePrecio } from "@/lib/precio";
 import { direccionDeFoto, MENSAJE_NOMBRE } from "@/lib/producto";
 import { clienteSupabaseNavegador, sesionTerminada } from "@/lib/supabase/navegador";
-import { agregarProducto, editarProducto } from "./acciones";
+import { agregarProducto, editarProducto, recargar } from "./acciones";
 
 // Códigos con los que el almacenamiento rechaza una foto (límites en supabase/migrations).
 const mensajesFoto: Record<string, string> = {
@@ -112,11 +112,14 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
         // Mientras se guarda no se cierra con Esc. onCancel es para los navegadores sin closedby.
         closedby={guardando ? "none" : "closerequest"}
         onCancel={(evento) => guardando && evento.preventDefault()}
-        // Al editar, cerrar sin guardar descarta lo escrito. Al agregar se conserva, por si fue sin querer.
+        // Al editar, cerrar sin guardar descarta lo escrito. Al agregar se conserva, por si fue sin querer,
+        // salvo si un intento falló: pudo guardarse, y seguir desde ahí cambiaría ese producto.
         onClose={(evento) => {
-          if (!producto) return;
+          if (!producto && !fotosIntentadas.current.length) return;
+          if (error) recargar().catch(console.error);
           evento.currentTarget.querySelector("form")?.reset();
           fotoSubida.current = null;
+          fotosIntentadas.current = [];
           cambiados.current.clear();
           setError(null);
         }}

@@ -301,3 +301,61 @@ test("el catálogo descarga las fotos a medida que se baja, no todas al abrirse"
   await page.getByRole("article").last().scrollIntoViewIfNeeded();
   await expect.poll(() => pedidas.has(fotos[59])).toBe(true);
 });
+
+test("el carrito se conserva al ir a WhatsApp y volver, y al recargar, y cada tienda tiene el suyo", async ({
+  page,
+}) => {
+  const [link, otroLink] = [
+    await tiendaCon({ nombre: "Polo", descripcion: "" }, { nombre: "Gorra", descripcion: "" }),
+    await tiendaCon({ nombre: "Taza", descripcion: "" }),
+  ];
+  await page.route("https://wa.me/**", (ruta) => ruta.fulfill({ contentType: "text/html", body: "WhatsApp" }));
+  const carrito = page.getByRole("region", { name: "Carrito" });
+  const agregar = (nombre: string) =>
+    page.getByRole("article").filter({ hasText: nombre }).getByRole("button", { name: "Agregar" }).click();
+  await page.goto(`/${link}`);
+  await agregar("Polo");
+  await agregar("Polo");
+  await agregar("Gorra");
+
+  await carrito.getByRole("link", { name: "Enviar pedido por WhatsApp" }).click();
+  await expect(page).toHaveURL(/wa\.me/);
+  await page.goBack();
+
+  const polo = carrito.getByRole("listitem").filter({ hasText: "Polo" });
+  await expect(polo.getByText("Cantidad: 2")).toBeVisible();
+  await expect(carrito.getByRole("listitem")).toHaveCount(2);
+
+  // Lo que se quita tampoco vuelve.
+  await carrito.getByRole("listitem").filter({ hasText: "Gorra" }).getByRole("button", { name: "Quitar uno" }).click();
+  await page.reload();
+  await expect(polo.getByText("Cantidad: 2")).toBeVisible();
+  await expect(carrito.getByRole("listitem")).toHaveCount(1);
+
+  await page.goto(`/${otroLink}`);
+  await expect(carrito.getByText("Está vacío.")).toBeVisible();
+  await agregar("Taza");
+  await page.goto(`/${link}`);
+  await expect(polo.getByText("Cantidad: 2")).toBeVisible();
+});
+
+test("si el navegador no deja guardar el carrito, igual se puede comprar", async ({ page }) => {
+  const errores: Error[] = [];
+  page.on("pageerror", (error) => errores.push(error));
+  // Así se comporta Chrome cuando el cliente bloquea todas las cookies.
+  await page.addInitScript(() =>
+    Object.defineProperty(window, "sessionStorage", {
+      get() {
+        throw new DOMException("Access is denied for this document.", "SecurityError");
+      },
+    }),
+  );
+  await page.goto("/tienda-demo");
+
+  await page.getByRole("article").filter({ hasText: "Gorra" }).getByRole("button", { name: "Agregar" }).click();
+
+  const carrito = page.getByRole("region", { name: "Carrito" });
+  await expect(carrito.getByText("Cantidad: 1")).toBeVisible();
+  await expect(carrito.getByRole("link", { name: "Enviar pedido por WhatsApp" })).toBeVisible();
+  expect(errores).toEqual([]);
+});
