@@ -14,7 +14,7 @@ export type Producto = {
   variantes: Variante[];
 };
 
-type Variante = {
+export type Variante = {
   id: number;
   nombre: string;
   variante_id: number | null;
@@ -68,6 +68,8 @@ export function Catalogo({
 function Tarjeta({ producto, onAgregar }: { producto: Producto; onAgregar: (clave: string) => void }) {
   const [varianteId, setVarianteId] = useState<number>();
   const [subvarianteId, setSubvarianteId] = useState<number>();
+  // "Elige una opción": tocó "Agregar" sin elegir hasta el final.
+  const [falta, setFalta] = useState(false);
   const variantes = producto.variantes.filter((variante) => !variante.variante_id);
   const subvariantes = producto.variantes.filter((otra) => varianteId && otra.variante_id === varianteId);
   const variante = variantes.find((otra) => otra.id === varianteId);
@@ -110,6 +112,7 @@ function Tarjeta({ producto, onAgregar }: { producto: Producto; onAgregar: (clav
             onElegir={(id) => {
               setVarianteId(id);
               setSubvarianteId(undefined);
+              setFalta(false);
             }}
           />
           {subvariantes.length > 0 && (
@@ -118,7 +121,10 @@ function Tarjeta({ producto, onAgregar }: { producto: Producto; onAgregar: (clav
               grupo={`subvariante-${producto.id}`}
               opciones={subvariantes}
               elegida={subvarianteId}
-              onElegir={setSubvarianteId}
+              onElegir={(id) => {
+                setSubvarianteId(id);
+                setFalta(false);
+              }}
             />
           )}
           {[variante, subvariante].map(
@@ -129,13 +135,18 @@ function Tarjeta({ producto, onAgregar }: { producto: Producto; onAgregar: (clav
                 </p>
               ),
           )}
+          {falta && (
+            <p role="alert" className="text-sm text-red-700">
+              Elige una opción.
+            </p>
+          )}
         </div>
       )}
       <button
-        // Sin elegir hasta el final no hace nada (paso 8 de la historia 5).
         onClick={() => {
           if (!variantes.length) onAgregar(claveDe(producto));
           else if (elegida) onAgregar(claveDe(producto, elegida));
+          else setFalta(true);
         }}
         className="mt-3 h-11 rounded-lg lg:h-10 border border-ink text-sm font-semibold transition-colors hover:bg-ink hover:text-white"
       >
@@ -165,7 +176,7 @@ function Opciones({
       {opciones.map((opcion) => (
         <label
           key={opcion.id}
-          className="relative flex h-11 items-center rounded-lg border border-line px-3 text-sm wrap-anywhere has-checked:border-ink has-checked:bg-ink has-checked:text-white has-focus-visible:outline-2 lg:h-9"
+          className="relative flex min-h-11 items-center py-2 rounded-lg border border-line px-3 text-sm wrap-anywhere has-checked:border-ink has-checked:bg-ink has-checked:text-white has-focus-visible:outline-2 lg:min-h-9"
         >
           <input
             type="radio"

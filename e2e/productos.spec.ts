@@ -1807,3 +1807,559 @@ test("una variante o una subvariante agregada con precio y descripción muestra 
   ).toBeVisible();
   await expect(carrito.getByText("S/ 135.50")).toBeVisible();
 });
+
+test("al editar, el diálogo muestra las variantes y subvariantes guardadas, y cambiar su nombre, precio o descripción se ve en la tabla y en el catálogo", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const { data: producto, error } = await admin
+    .from("productos")
+    .insert({ tienda_id: tienda.id, nombre: "Polo", descripcion: "", precio_centimos: 3500, foto: "/demo/producto.svg" })
+    .select("id")
+    .single();
+  if (error) throw error;
+  const agregar = async (datos: object) => {
+    const { data, error } = await admin
+      .from("variantes")
+      .insert({ producto_id: producto.id, ...datos })
+      .select("id")
+      .single();
+    if (error) throw error;
+    return data.id;
+  };
+  const rojo = await agregar({ nombre: "Rojo", precio_centimos: 4000, descripcion: "Algodón", orden: 0 });
+  await agregar({ nombre: "S", variante_id: rojo, orden: 0 });
+  await agregar({ nombre: "M", variante_id: rojo, precio_centimos: 4500, orden: 1 });
+  await agregar({ nombre: "Azul", orden: 1 });
+  await page.reload();
+
+  await page.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  const campo = (etiqueta: string) => dialogo.getByLabel(etiqueta, { exact: true });
+  await expect(campo("Variante 1")).toHaveValue("Rojo");
+  await expect(campo("Precio de Rojo")).toHaveValue("40.00");
+  await expect(campo("Descripción de Rojo")).toHaveValue("Algodón");
+  await expect(campo("Subvariante 1 de Rojo")).toHaveValue("S");
+  await expect(campo("Precio de S")).toHaveValue("");
+  await expect(campo("Subvariante 2 de Rojo")).toHaveValue("M");
+  await expect(campo("Precio de M")).toHaveValue("45.00");
+  await expect(campo("Variante 2")).toHaveValue("Azul");
+
+  await campo("Variante 2").fill("Azul marino");
+  await campo("Precio de M").fill("50");
+  await campo("Descripción de Rojo").fill("Algodón pima");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+
+  await expect(dialogo).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "Polo" }).getByText("Rojo (S, M) · Azul marino")).toBeVisible();
+  // Son las mismas, cambiadas: no se agregó ninguna.
+  const { count } = await admin
+    .from("variantes")
+    .select("*", { count: "exact", head: true })
+    .eq("producto_id", producto.id);
+  expect(count).toBe(4);
+  // Al abrir otra vez, el diálogo muestra lo guardado.
+  await page.getByRole("button", { name: "Editar" }).click();
+  await expect(campo("Variante 2")).toHaveValue("Azul marino");
+  await expect(campo("Precio de M")).toHaveValue("50.00");
+
+  await page.goto(`/${tienda.slug}`);
+  const polo = page.getByRole("article").filter({ hasText: "Polo" });
+  await polo.getByRole("radio", { name: "Rojo" }).check();
+  await expect(polo.getByText("Algodón pima")).toBeVisible();
+  await polo.getByRole("radio", { name: "M", exact: true }).check();
+  await expect(polo.getByText("S/ 50.00")).toBeVisible();
+  await expect(polo.getByRole("radio", { name: "Azul marino" })).toBeVisible();
+});
+
+test("al editar, se pueden sumar variantes y subvariantes nuevas", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const { data: producto, error } = await admin
+    .from("productos")
+    .insert({ tienda_id: tienda.id, nombre: "Polo", descripcion: "", precio_centimos: 3500, foto: "/demo/producto.svg" })
+    .select("id")
+    .single();
+  if (error) throw error;
+  const { data: rojo, error: errorRojo } = await admin
+    .from("variantes")
+    .insert({ producto_id: producto.id, nombre: "Rojo", orden: 0 })
+    .select("id")
+    .single();
+  if (errorRojo) throw errorRojo;
+  const { error: errorResto } = await admin.from("variantes").insert([
+    { producto_id: producto.id, variante_id: rojo.id, nombre: "S", orden: 0 },
+    { producto_id: producto.id, nombre: "Azul", orden: 1 },
+  ]);
+  if (errorResto) throw errorResto;
+  await page.reload();
+
+  await page.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  const campo = (etiqueta: string) => dialogo.getByLabel(etiqueta, { exact: true });
+  await dialogo.getByRole("button", { name: "Agregar subvariante a Rojo" }).click();
+  await campo("Subvariante 2 de Rojo").fill("M");
+  await dialogo.getByRole("button", { name: "Agregar subvariante a Azul" }).click();
+  await campo("Subvariante 1 de Azul").fill("L");
+  await dialogo.getByRole("button", { name: "Agregar variante" }).click();
+  await campo("Variante 3").fill("Verde");
+  await campo("Precio de Verde").fill("40");
+  await dialogo.getByRole("button", { name: "Agregar subvariante a Verde" }).click();
+  await campo("Subvariante 1 de Verde").fill("XL");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+
+  await expect(dialogo).toBeHidden();
+  await expect(
+    page.getByRole("row").filter({ hasText: "Polo" }).getByText("Rojo (S, M) · Azul (L) · Verde (XL)"),
+  ).toBeVisible();
+
+  await page.goto(`/${tienda.slug}`);
+  const polo = page.getByRole("article").filter({ hasText: "Polo" });
+  await polo.getByRole("radio", { name: "Verde" }).check();
+  await polo.getByRole("radio", { name: "XL" }).check();
+  await expect(polo.getByText("S/ 40.00")).toBeVisible();
+});
+
+test("al editar, se puede quitar una variante, con sus subvariantes, o una sola subvariante", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const { data: producto, error } = await admin
+    .from("productos")
+    .insert({ tienda_id: tienda.id, nombre: "Polo", descripcion: "", precio_centimos: 3500, foto: "/demo/producto.svg" })
+    .select("id")
+    .single();
+  if (error) throw error;
+  const { data: variantes, error: errorVariantes } = await admin
+    .from("variantes")
+    .insert(["Rojo", "Azul", "Verde"].map((nombre, orden) => ({ producto_id: producto.id, nombre, orden })))
+    .select("id, nombre");
+  if (errorVariantes) throw errorVariantes;
+  const idDe = (nombre: string) => variantes.find((variante) => variante.nombre === nombre)!.id;
+  const { error: errorSub } = await admin.from("variantes").insert([
+    { producto_id: producto.id, variante_id: idDe("Rojo"), nombre: "S", orden: 0 },
+    { producto_id: producto.id, variante_id: idDe("Rojo"), nombre: "M", orden: 1 },
+    { producto_id: producto.id, variante_id: idDe("Azul"), nombre: "L", orden: 0 },
+  ]);
+  if (errorSub) throw errorSub;
+  await page.reload();
+
+  await page.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  await dialogo.getByRole("button", { name: "Quitar M", exact: true }).click();
+  await dialogo.getByRole("button", { name: "Quitar Azul", exact: true }).click();
+  await expect(dialogo.getByLabel("Subvariante 1 de Azul")).toHaveCount(0);
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+
+  await expect(dialogo).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "Polo" }).getByText("Rojo (S) · Verde")).toBeVisible();
+  const { data: quedan } = await admin.from("variantes").select("nombre").eq("producto_id", producto.id);
+  expect(quedan?.map(({ nombre }) => nombre).sort()).toEqual(["Rojo", "S", "Verde"]);
+
+  await page.goto(`/${tienda.slug}`);
+  const polo = page.getByRole("article").filter({ hasText: "Polo" });
+  await expect(polo.getByRole("radio", { name: "Azul" })).toHaveCount(0);
+  await polo.getByRole("radio", { name: "Rojo" }).check();
+  await expect(polo.getByRole("radio")).toHaveCount(3);
+  await expect(polo.getByRole("radio", { name: "M", exact: true })).toHaveCount(0);
+});
+
+test("las filas vacías no cuentan, y un nombre repetido en el mismo nivel, o un precio no válido, muestran qué corregir y no guardan nada", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await page.getByRole("button", { name: "Agregar producto" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Agregar producto" });
+  const campo = (etiqueta: string) => dialogo.getByLabel(etiqueta, { exact: true });
+  const guardar = () => dialogo.getByRole("button", { name: "Guardar" }).click();
+  const nadaGuardado = async () => {
+    expect(await cuantosProductos(tienda.id)).toBe(0);
+    expect(await cuantasFotos(tienda.id)).toBe(0);
+  };
+  await dialogo.getByLabel("Foto").setInputFiles(FOTO_PNG);
+  await dialogo.getByLabel("Nombre").fill("Polo");
+  await dialogo.getByLabel("Precio").fill("35");
+  await dialogo.getByRole("button", { name: "Agregar variante" }).click();
+  await campo("Variante 1").fill("Rojo");
+  for (const [i, subvariante] of ["S", " s "].entries()) {
+    await dialogo.getByRole("button", { name: "Agregar subvariante a Rojo" }).click();
+    await campo(`Subvariante ${i + 1} de Rojo`).fill(subvariante);
+  }
+
+  // Sin importar mayúsculas ni espacios alrededor.
+  await guardar();
+  await expect(dialogo.getByText('"S" está repetida.')).toBeVisible();
+  await nadaGuardado();
+
+  await campo("Subvariante 2 de Rojo").fill("M");
+  // Una fila sin nada escrito no cuenta.
+  await dialogo.getByRole("button", { name: "Agregar variante" }).click();
+  await dialogo.getByRole("button", { name: "Agregar variante" }).click();
+  await campo("Variante 3").fill("Azul");
+  await campo("Precio de Azul").fill("0");
+  // En otro nivel, el mismo nombre sí vale.
+  await dialogo.getByRole("button", { name: "Agregar subvariante a Azul" }).click();
+  await campo("Subvariante 1 de Azul").fill("S");
+  await guardar();
+  await expect(dialogo.getByText("Azul: El precio debe ser mayor a 0, con hasta 2 decimales.")).toBeVisible();
+  await nadaGuardado();
+
+  await campo("Precio de Azul").fill("20");
+  // Con algo escrito pero sin nombre, sí cuenta, y falta el nombre.
+  await dialogo.getByRole("button", { name: "Agregar variante" }).click();
+  await campo("Precio de la 4.ª variante").fill("15");
+  await guardar();
+  await expect(
+    dialogo.getByText("Escribe el nombre de cada variante y subvariante, o quita las que no uses."),
+  ).toBeVisible();
+  await nadaGuardado();
+
+  await dialogo.getByRole("button", { name: "Quitar la 4.ª variante" }).click();
+  await guardar();
+  await expect(dialogo).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "Polo" }).getByText("Rojo (S, M) · Azul (S)")).toBeVisible();
+
+  // La base de datos tiene las mismas reglas, por si algo llega sin pasar por la app.
+  const { data: producto } = await admin.from("productos").select("id").eq("tienda_id", tienda.id).single();
+  for (const [datos, restriccion] of [
+    [{ nombre: " rojo " }, "variantes_nombre_unico"],
+    [{ nombre: "  " }, "variantes_nombre_no_vacio"],
+    [{ nombre: "Verde", precio_centimos: 0 }, "variantes_precio_positivo"],
+  ] as const) {
+    const { error } = await admin.from("variantes").insert({ producto_id: producto!.id, orden: 9, ...datos });
+    expect(error?.message).toContain(restriccion);
+  }
+});
+
+test("si el producto se guardó pero la respuesta no llegó, al intentar de nuevo las variantes no se repiten", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await page.getByRole("button", { name: "Agregar producto" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Agregar producto" });
+  const campo = (etiqueta: string) => dialogo.getByLabel(etiqueta, { exact: true });
+  await dialogo.getByLabel("Foto").setInputFiles(FOTO_PNG);
+  await dialogo.getByLabel("Nombre").fill("Polo");
+  await dialogo.getByLabel("Precio").fill("35");
+  await dialogo.getByRole("button", { name: "Agregar variante" }).click();
+  await campo("Variante 1").fill("Rojo");
+  await dialogo.getByRole("button", { name: "Agregar subvariante a Rojo" }).click();
+  await campo("Subvariante 1 de Rojo").fill("S");
+  await dialogo.getByRole("button", { name: "Agregar variante" }).click();
+  await campo("Variante 2").fill("Azul");
+  await perderRespuesta(page);
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialogo.getByText("No pudimos guardar el producto.")).toBeVisible();
+
+  // El dueño corrige algo antes de intentar de nuevo.
+  await campo("Precio de Azul").fill("20");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+
+  await expect(dialogo).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "Polo" }).getByText("Rojo (S) · Azul")).toBeVisible();
+  expect(await cuantosProductos(tienda.id)).toBe(1);
+  const { data: producto } = await admin.from("productos").select("id").eq("tienda_id", tienda.id).single();
+  const { data: variantes } = await admin
+    .from("variantes")
+    .select("nombre, precio_centimos")
+    .eq("producto_id", producto!.id)
+    .order("nombre");
+  expect(variantes).toEqual([
+    { nombre: "Azul", precio_centimos: 2000 },
+    { nombre: "Rojo", precio_centimos: null },
+    { nombre: "S", precio_centimos: null },
+  ]);
+});
+
+test("con muchas variantes y subvariantes, ni el catálogo ni el diálogo se desbordan en 320 px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const tienda = await entrarComoDuenoConTienda(page);
+  const largo = "NombreLarguísimoSinEspaciosEdiciónLimitada2026";
+  const { data: producto, error } = await admin
+    .from("productos")
+    .insert({ tienda_id: tienda.id, nombre: "Polo", descripcion: "", precio_centimos: 3500, foto: "/demo/producto.svg" })
+    .select("id")
+    .single();
+  if (error) throw error;
+  const { data: variantes, error: errorVariantes } = await admin
+    .from("variantes")
+    .insert(
+      [largo, "Rojo", "Azul", "Verde", "Negro", "Blanco"].map((nombre, orden) => ({
+        producto_id: producto.id,
+        nombre,
+        orden,
+        precio_centimos: 1234550,
+        descripcion: `${largo}${largo}`,
+      })),
+    )
+    .select("id, nombre");
+  if (errorVariantes) throw errorVariantes;
+  const { error: errorSub } = await admin.from("variantes").insert(
+    [`Sub${largo}`, "S", "M", "L", "XL", "XXL"].map((nombre, orden) => ({
+      producto_id: producto.id,
+      variante_id: variantes.find((variante) => variante.nombre === largo)!.id,
+      nombre,
+      orden,
+      descripcion: largo,
+    })),
+  );
+  if (errorSub) throw errorSub;
+  const anchoDePagina = () => page.evaluate(() => document.documentElement.scrollWidth);
+  await page.reload();
+
+  await page.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  await expect(dialogo.getByLabel(`Subvariante 1 de ${largo}`)).toHaveValue(`Sub${largo}`);
+  expect(await dialogo.evaluate((elemento) => elemento.scrollWidth - elemento.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await anchoDePagina()).toBe(320);
+  await dialogo.getByRole("button", { name: "Cancelar" }).click();
+
+  await page.goto(`/${tienda.slug}`);
+  const polo = page.getByRole("article").filter({ hasText: "Polo" });
+  await polo.getByRole("radio", { name: largo, exact: true }).check();
+  await polo.getByRole("radio", { name: `Sub${largo}` }).check();
+  await expect(polo.getByText(`${largo}${largo}`)).toBeVisible();
+  expect(await anchoDePagina()).toBe(320);
+  expect(await polo.evaluate((elemento) => elemento.scrollWidth - elemento.clientWidth)).toBeLessThanOrEqual(0);
+  // Un nombre largo ocupa varias líneas, y la opción crece para que se lea entero.
+  const opcionLarga = polo.locator("label").filter({ hasText: largo }).first();
+  expect(await opcionLarga.evaluate((elemento) => elemento.scrollHeight - elemento.clientHeight)).toBeLessThanOrEqual(0);
+});
+
+test("con su sesión, un dueño no puede agregar, cambiar ni quitar variantes de otra tienda", async () => {
+  const { comoDueno, suTienda, otraTienda } = await dosDuenos();
+  const { data: productos, error } = await admin
+    .from("productos")
+    .insert(
+      [suTienda, otraTienda].map((tienda_id) => ({
+        tienda_id,
+        nombre: "Polo",
+        descripcion: "",
+        precio_centimos: 3500,
+        foto: "/demo/producto.svg",
+      })),
+    )
+    .select("id, tienda_id");
+  if (error) throw error;
+  const suyo = productos.find(({ tienda_id }) => tienda_id === suTienda)!.id;
+  const ajeno = productos.find(({ tienda_id }) => tienda_id === otraTienda)!.id;
+  const { data: variantes, error: errorVariantes } = await admin
+    .from("variantes")
+    .insert([
+      { producto_id: ajeno, nombre: "Rojo", orden: 0 },
+      { producto_id: suyo, nombre: "Azul", orden: 0 },
+    ])
+    .select("id, nombre, producto_id");
+  if (errorVariantes) throw errorVariantes;
+  const [rojo, azul] = variantes;
+  const opcion = (datos: object) => ({ nombre: "Verde", precio_centimos: null, descripcion: "", subvariantes: [], ...datos });
+
+  const { error: alAgregar } = await comoDueno
+    .from("variantes")
+    .insert({ producto_id: ajeno, nombre: "Verde", orden: 1 });
+  expect(alAgregar).not.toBeNull();
+  // Para este dueño, la variante de otra tienda no existe: no cambia ni se borra.
+  expect((await comoDueno.from("variantes").update({ nombre: "Cambiado" }).eq("id", rojo.id).select("id")).data).toEqual([]);
+  expect((await comoDueno.from("variantes").delete().eq("id", rojo.id).select("id")).data).toEqual([]);
+  // No puede pasarle una suya.
+  expect((await comoDueno.from("variantes").update({ producto_id: ajeno }).eq("id", azul.id)).error).not.toBeNull();
+  // Tampoco con la función que guarda todo junto: con el id de la otra, con su nombre
+  // (como un reintento) o con la lista vacía, que borraría las que faltan.
+  for (const lista of [[opcion({ id: rojo.id, nombre: "Cambiado" })], [opcion({ nombre: "Rojo" })], []]) {
+    await comoDueno.rpc("guardar_variantes", { en_producto: ajeno, variantes: lista });
+  }
+
+  const { data: quedan } = await admin
+    .from("variantes")
+    .select("id, nombre, producto_id")
+    .in("producto_id", [suyo, ajeno])
+    .order("id");
+  expect(quedan).toEqual([rojo, azul]);
+});
+
+test("con su sesión, un dueño no puede crear un tercer nivel de variantes ni poner una subvariante en otro producto", async () => {
+  const { comoDueno, suTienda } = await dosDuenos();
+  const { data: productos, error } = await admin
+    .from("productos")
+    .insert(
+      ["Polo", "Gorra"].map((nombre) => ({
+        tienda_id: suTienda,
+        nombre,
+        descripcion: "",
+        precio_centimos: 3500,
+        foto: "/demo/producto.svg",
+      })),
+    )
+    .select("id, nombre");
+  if (error) throw error;
+  const polo = productos.find(({ nombre }) => nombre === "Polo")!.id;
+  const gorra = productos.find(({ nombre }) => nombre === "Gorra")!.id;
+  const agregar = async (datos: object) => {
+    const { data, error } = await admin.from("variantes").insert({ orden: 0, ...datos }).select("id").single();
+    if (error) throw error;
+    return data.id;
+  };
+  const rojo = await agregar({ producto_id: polo, nombre: "Rojo" });
+  const s = await agregar({ producto_id: polo, variante_id: rojo, nombre: "S" });
+  const negra = await agregar({ producto_id: gorra, nombre: "Negra" });
+  const cuantas = async () => {
+    const { count } = await admin
+      .from("variantes")
+      .select("*", { count: "exact", head: true })
+      .in("producto_id", [polo, gorra]);
+    return count;
+  };
+
+  for (const datos of [
+    // Dentro de una subvariante: sería un tercer nivel.
+    { producto_id: polo, variante_id: s, nombre: "Manga larga", orden: 0 },
+    // Dentro de una variante de la gorra, pero en el polo.
+    { producto_id: polo, variante_id: negra, nombre: "M", orden: 1 },
+  ]) {
+    const { error } = await comoDueno.from("variantes").insert(datos);
+    expect(error?.message).toContain("variantes_subvariante_valida");
+  }
+  // Con la función que guarda todo junto: subvariantes dentro de la subvariante S.
+  const { error: conLaFuncion } = await comoDueno.rpc("guardar_variantes", {
+    en_producto: polo,
+    variantes: [
+      {
+        id: s,
+        nombre: "S",
+        precio_centimos: null,
+        descripcion: "",
+        subvariantes: [{ nombre: "Manga larga", precio_centimos: null, descripcion: "" }],
+      },
+    ],
+  });
+  expect(conLaFuncion?.message).toContain("variantes_subvariante_valida");
+  expect(await cuantas()).toBe(3);
+});
+
+test("al editar, quitar una variante y usar su nombre en otra, o intercambiar dos nombres, se guarda", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const { data: producto, error } = await admin
+    .from("productos")
+    .insert({ tienda_id: tienda.id, nombre: "Polo", descripcion: "", precio_centimos: 3500, foto: "/demo/producto.svg" })
+    .select("id")
+    .single();
+  if (error) throw error;
+  const { data: variantes, error: errorVariantes } = await admin
+    .from("variantes")
+    .insert(["Rojo", "Azul", "Verde", "Negro"].map((nombre, orden) => ({ producto_id: producto.id, nombre, orden })))
+    .select("id, nombre");
+  if (errorVariantes) throw errorVariantes;
+  const idDe = (nombre: string) => variantes.find((variante) => variante.nombre === nombre)!.id;
+  await page.reload();
+
+  await page.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  const campo = (etiqueta: string) => dialogo.getByLabel(etiqueta, { exact: true });
+  await dialogo.getByRole("button", { name: "Quitar Rojo", exact: true }).click();
+  await campo("Variante 1").fill("Rojo");
+  await campo("Variante 2").fill("Negro");
+  await campo("Variante 3").fill("Verde");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+
+  await expect(dialogo).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "Polo" }).getByText("Rojo · Negro · Verde")).toBeVisible();
+  const { data: quedan } = await admin
+    .from("variantes")
+    .select("id, nombre")
+    .eq("producto_id", producto.id)
+    .order("orden");
+  expect(quedan).toEqual([
+    { id: idDe("Azul"), nombre: "Rojo" },
+    { id: idDe("Verde"), nombre: "Negro" },
+    { id: idDe("Negro"), nombre: "Verde" },
+  ]);
+});
+
+test("al editar, si una variante se quitó en otra pestaña, guardar pide recargar la página", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const { data: producto, error } = await admin
+    .from("productos")
+    .insert({ tienda_id: tienda.id, nombre: "Polo", descripcion: "", precio_centimos: 3500, foto: "/demo/producto.svg" })
+    .select("id")
+    .single();
+  if (error) throw error;
+  const { error: errorVariantes } = await admin
+    .from("variantes")
+    .insert(["Rojo", "Azul"].map((nombre, orden) => ({ producto_id: producto.id, nombre, orden })));
+  if (errorVariantes) throw errorVariantes;
+  await page.reload();
+
+  await page.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  // En otra pestaña, el dueño quita Azul.
+  await admin.from("variantes").delete().eq("producto_id", producto.id).eq("nombre", "Azul");
+  await dialogo.getByLabel("Precio de Azul", { exact: true }).fill("20");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+
+  await expect(dialogo.getByText("Una variante ya no existe. Recarga la página para ver tu lista.")).toBeVisible();
+});
+
+test("al editar, si las variantes no se pueden guardar, el producto tampoco cambia", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const { data: producto, error } = await admin
+    .from("productos")
+    .insert({ tienda_id: tienda.id, nombre: "Polo", descripcion: "", precio_centimos: 3500, foto: "/demo/producto.svg" })
+    .select("id")
+    .single();
+  if (error) throw error;
+  const { error: errorVariantes } = await admin
+    .from("variantes")
+    .insert(["Rojo", "Azul"].map((nombre, orden) => ({ producto_id: producto.id, nombre, orden })));
+  if (errorVariantes) throw errorVariantes;
+  await page.reload();
+
+  await page.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  // En otra pestaña, el dueño quita Azul: las variantes de este diálogo ya no se pueden guardar.
+  await admin.from("variantes").delete().eq("producto_id", producto.id).eq("nombre", "Azul");
+  await dialogo.getByLabel("Nombre", { exact: true }).fill("Polo clásico");
+  // El del producto, no el de una variante ("Precio de Rojo").
+  await dialogo.getByLabel(/^Precio(?! de )/).fill("40");
+  await dialogo.getByLabel("Precio de Azul", { exact: true }).fill("20");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+
+  await expect(dialogo.getByText("Una variante ya no existe. Recarga la página para ver tu lista.")).toBeVisible();
+  const { data: guardado } = await admin
+    .from("productos")
+    .select("nombre, precio_centimos")
+    .eq("id", producto.id)
+    .single();
+  expect(guardado).toEqual({ nombre: "Polo", precio_centimos: 3500 });
+});
+
+test("al editar desde una pestaña vieja, no se borran las variantes que se sumaron en otra", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const { data: producto, error } = await admin
+    .from("productos")
+    .insert({ tienda_id: tienda.id, nombre: "Polo", descripcion: "", precio_centimos: 3500, foto: "/demo/producto.svg" })
+    .select("id")
+    .single();
+  if (error) throw error;
+  const { error: errorRojo } = await admin.from("variantes").insert({ producto_id: producto.id, nombre: "Rojo", orden: 0 });
+  if (errorRojo) throw errorRojo;
+  await page.reload();
+
+  await page.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  // En otra pestaña, el dueño suma Azul.
+  const { error: errorAzul } = await admin.from("variantes").insert({ producto_id: producto.id, nombre: "Azul", orden: 1 });
+  if (errorAzul) throw errorAzul;
+  await dialogo.getByLabel("Precio de Rojo", { exact: true }).fill("20");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+
+  await expect(dialogo).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "Polo" }).getByText("Rojo · Azul")).toBeVisible();
+  const { data: quedan } = await admin
+    .from("variantes")
+    .select("nombre, precio_centimos")
+    .eq("producto_id", producto.id)
+    .order("orden");
+  expect(quedan).toEqual([
+    { nombre: "Rojo", precio_centimos: 2000 },
+    { nombre: "Azul", precio_centimos: null },
+  ]);
+});

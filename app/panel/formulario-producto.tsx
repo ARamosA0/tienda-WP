@@ -7,6 +7,7 @@ import { Campo } from "@/components/campo";
 import { errorDePrecio } from "@/lib/precio";
 import { direccionDeFoto, MENSAJE_NOMBRE } from "@/lib/producto";
 import { clienteSupabaseNavegador, sesionTerminada } from "@/lib/supabase/navegador";
+import { errorDeVariantes } from "@/lib/variantes";
 import { agregarProducto, editarProducto, recargar } from "./acciones";
 import { EditorVariantes } from "./editor-variantes";
 
@@ -68,6 +69,8 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
     if (!String(formulario.get("nombre")).trim()) return MENSAJE_NOMBRE;
     const errorPrecio = errorDePrecio(String(formulario.get("precio")));
     if (errorPrecio) return errorPrecio;
+    const errorVariantes = errorDeVariantes(JSON.parse(String(formulario.get("variantes"))));
+    if (errorVariantes) return errorVariantes;
 
     const foto = formulario.get("foto") as File;
     // Sin elegir una foto llega un archivo sin nombre. Solo pasa al editar: al agregar es obligatoria.
@@ -89,8 +92,9 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
     if (fotoSubida.current) formulario.set("foto", fotoSubida.current);
     if (producto) {
       // Solo se envía lo que cambió: lo demás puede ser viejo si el producto se editó en otra pestaña.
-      for (const campo of elemento.querySelectorAll<HTMLInputElement>("input:not([type=file])")) {
-        if (campo.value !== campo.defaultValue) cambiados.current.add(campo.name);
+      for (const campo of elemento.querySelectorAll<HTMLInputElement>("input[name]:not([type=file])")) {
+        // Las variantes van en un campo oculto, que guarda en data-inicial cómo estaban.
+        if (campo.value !== (campo.dataset.inicial ?? campo.defaultValue)) cambiados.current.add(campo.name);
         if (!cambiados.current.has(campo.name)) formulario.delete(campo.name);
       }
       if (!cambiados.current.size && !fotoSubida.current) return null;
@@ -168,8 +172,11 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
               placeholder="35.50"
               defaultValue={producto && (producto.precio_centimos / 100).toFixed(2)}
             />
-            {/* Al editar llega en el paso 7 de la historia 5. */}
-            {!producto && <EditorVariantes key={vueltas} />}
+            {/* Empieza de nuevo al vaciar el formulario, y si cambian las variantes guardadas. */}
+            <EditorVariantes
+              key={`${vueltas} ${JSON.stringify(producto?.variantes)}`}
+              guardadas={producto?.variantes}
+            />
             {error && (
               <p role="alert" className="text-sm text-red-700">
                 {error}

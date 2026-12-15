@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { MENSAJE_PRECIO, precioEnCentimos } from "@/lib/precio";
 import { MENSAJE_NOMBRE } from "@/lib/producto";
 import { clienteSupabase } from "@/lib/supabase/server";
+import { MENSAJE_NOMBRE_VARIANTE, sinVacias, type OpcionEscrita, type VarianteEscrita } from "@/lib/variantes";
 
 // Restricciones de la base de datos (supabase/migrations) y el mensaje que ve el dueño.
 const mensajes: Record<string, string> = {
@@ -17,6 +18,10 @@ const mensajes: Record<string, string> = {
   tiendas_dueno_id_key: "Ya tienes una tienda. Recarga la página para verla.",
   productos_nombre_no_vacio: MENSAJE_NOMBRE,
   productos_precio_positivo: MENSAJE_PRECIO,
+  variantes_nombre_no_vacio: MENSAJE_NOMBRE_VARIANTE,
+  variantes_nombre_unico: "Hay dos variantes o subvariantes con el mismo nombre en el mismo nivel.",
+  variantes_precio_positivo: MENSAJE_PRECIO,
+  variantes_ya_no_existe: "Una variante ya no existe. Recarga la página para ver tu lista.",
 };
 
 // Devuelve el mensaje de la restricción que falló. Si es otro error, lo lanza.
@@ -64,13 +69,36 @@ function datosDelProducto(formulario: FormData) {
   };
 }
 
-// Una variante o subvariante como la escribe el dueño. Sin precio, cuesta lo de arriba (null).
-type OpcionEscrita = { nombre: string; precio: string; descripcion: string };
-const datosDeOpcion = ({ nombre, precio, descripcion }: OpcionEscrita) => ({
-  nombre,
+// Sin precio, cuesta lo de arriba (null).
+const datosDeOpcion = ({ id, nombre, precio, descripcion }: OpcionEscrita) => ({
+  id,
+  nombre: nombre.trim(),
   descripcion,
   precio_centimos: precio.trim() ? precioEnCentimos(precio) : null,
 });
+
+// Guarda las variantes como quedaron en el editor, todas juntas (guardar_variantes en
+// supabase/migrations). Al editar no llegan si no cambiaron, y se borran solo las quitadas;
+// al agregar (quitadas null), las que no están en la lista. Devuelve el mensaje de error, o null.
+async function guardarVariantes(
+  supabase: Awaited<ReturnType<typeof clienteSupabase>>,
+  productoId: number,
+  formulario: FormData,
+  quitadas: number[] | null,
+) {
+  const texto = formulario.get("variantes");
+  if (texto === null) return null;
+  const variantes: VarianteEscrita[] = JSON.parse(String(texto));
+  const { error } = await supabase.rpc("guardar_variantes", {
+    en_producto: productoId,
+    quitadas,
+    variantes: sinVacias(variantes).map((variante) => ({
+      ...datosDeOpcion(variante),
+      subvariantes: variante.subvariantes.map(datosDeOpcion),
+    })),
+  });
+  return error && mensajeDe(error);
+}
 
 // Devuelve el mensaje de error que ve el dueño, o null si guardó el producto.
 // La foto ya está subida: llega su ruta en el espacio de fotos.
@@ -100,29 +128,8 @@ export async function agregarProducto(formulario: FormData) {
     .single();
   if (error) return mensajeDe(error);
 
-  // Primero las variantes y después sus subvariantes, que necesitan el id de su variante.
-  const variantes: (OpcionEscrita & { subvariantes: OpcionEscrita[] })[] = JSON.parse(
-    String(formulario.get("variantes") ?? "[]"),
-  );
-  if (variantes.length) {
-    const { data: guardadas, error: errorVariantes } = await supabase
-      .from("variantes")
-      .insert(variantes.map((variante, orden) => ({ producto_id: producto.id, ...datosDeOpcion(variante), orden })))
-      .select("id, orden");
-    if (errorVariantes) throw errorVariantes;
-    const subvariantes = guardadas.flatMap(({ id, orden }) =>
-      variantes[orden].subvariantes.map((subvariante, ordenSub) => ({
-        producto_id: producto.id,
-        variante_id: id,
-        ...datosDeOpcion(subvariante),
-        orden: ordenSub,
-      })),
-    );
-    if (subvariantes.length) {
-      const { error: errorSubvariantes } = await supabase.from("variantes").insert(subvariantes);
-      if (errorSubvariantes) throw errorSubvariantes;
-    }
-  }
+  const errorVariantes = await guardarVariantes(supabase, producto.id, formulario, null);
+  if (errorVariantes) return errorVariantes;
   // Vuelve a leer el panel para que la lista muestre el producto nuevo.
   refresh();
   return null;
@@ -139,17 +146,27 @@ export async function editarProducto(id: number, formulario: FormData) {
     .eq("id", id)
     .maybeSingle();
   if (errorAlLeer) throw errorAlLeer;
+  const yaNoExiste = "Este producto ya no existe. Recarga la página para ver tu lista.";
+  if (!anterior) return yaNoExiste;
 
-  // La regla de acceso solo deja cambiar los productos de la tienda del dueño.
-  const { data: editado, error } = await supabase
-    .from("productos")
-    .update({ ...datosDelProducto(formulario), foto })
-    .eq("id", id)
-    .select("id")
-    .maybeSingle();
+  // Primero las variantes: si no se pueden guardar, el producto queda como estaba.
+  const errorVariantes = await guardarVariantes(
+    supabase,
+    id,
+    formulario,
+    JSON.parse(String(formulario.get("quitadas") ?? "[]")),
+  );
+  if (errorVariantes) return errorVariantes;
+
+  // La regla de acceso solo deja cambiar los productos de la tienda del dueño. Si solo
+  // cambiaron las variantes, el producto no se toca: actualizar sin datos no devuelve nada.
+  const datos = { ...datosDelProducto(formulario), foto };
+  const { data: editado, error } = Object.values(datos).some((dato) => dato !== undefined)
+    ? await supabase.from("productos").update(datos).eq("id", id).select("id").maybeSingle()
+    : { data: anterior, error: null };
   if (error) return mensajeDe(error);
-  // Se mira al guardar y no antes: se pudo quitar en otra pestaña en ese mismo momento.
-  if (!anterior || !editado) return "Este producto ya no existe. Recarga la página para ver tu lista.";
+  // Se mira también al guardar: se pudo quitar en otra pestaña en ese mismo momento.
+  if (!editado) return yaNoExiste;
 
   // Se borra después de guardar: si falla, sobra un archivo, pero el producto no queda sin foto.
   if (foto && foto !== anterior.foto) {

@@ -528,3 +528,102 @@ test("si las opciones cuestan distinto, la tarjeta muestra 'Desde' y el precio m
   await expect(taza.getByText("S/ 20.00")).toBeVisible();
   await expect(taza.getByText("Desde")).toHaveCount(0);
 });
+
+test("agregar sin elegir una variante, o una subvariante, muestra 'Elige una opción' y el carrito no cambia", async ({
+  page,
+}) => {
+  const link = await tiendaCon({
+    nombre: "Polo",
+    descripcion: "",
+    variantes: [{ nombre: "Rojo", subvariantes: ["S"] }, "Azul"],
+  });
+  await page.goto(`/${link}`);
+  const polo = page.getByRole("article").filter({ hasText: "Polo" });
+  const carrito = page.getByRole("region", { name: "Carrito" });
+  const aviso = polo.getByText("Elige una opción.");
+  const agregar = () => polo.getByRole("button", { name: "Agregar" }).click();
+  const elegir = (nombre: string) => polo.getByRole("radio", { name: nombre, exact: true }).check();
+
+  await agregar();
+  await expect(aviso).toBeVisible();
+  await expect(carrito.getByText("Está vacío.")).toBeVisible();
+
+  // Al elegir, el aviso se va. Si falta la subvariante, vuelve.
+  await elegir("Rojo");
+  await expect(aviso).toHaveCount(0);
+  await agregar();
+  await expect(aviso).toBeVisible();
+  await expect(carrito.getByText("Está vacío.")).toBeVisible();
+
+  await elegir("S");
+  await expect(aviso).toHaveCount(0);
+  await agregar();
+  await expect(carrito.getByRole("listitem")).toHaveCount(1);
+});
+
+test("el mensaje de WhatsApp incluye la opción elegida y su precio en cada línea", async ({ page }) => {
+  const link = await tiendaCon({
+    nombre: "Polo",
+    descripcion: "",
+    variantes: [
+      { nombre: "Rojo", subvariantes: [{ nombre: "M", precio_centimos: 3500 }] },
+      { nombre: "Azul", precio_centimos: 2000 },
+    ],
+  });
+  await page.goto(`/${link}`);
+  const polo = page.getByRole("article").filter({ hasText: "Polo" });
+  const elegir = (nombre: string) => polo.getByRole("radio", { name: nombre, exact: true }).check();
+  const agregar = () => polo.getByRole("button", { name: "Agregar" }).click();
+  await elegir("Azul");
+  await agregar();
+  await elegir("Rojo");
+  await elegir("M");
+  await agregar();
+  await agregar();
+
+  const enlace = page.getByRole("link", { name: "Enviar pedido por WhatsApp" });
+  const url = new URL((await enlace.getAttribute("href"))!);
+  // En el orden del catálogo, no en el que se agregaron.
+  expect(url.searchParams.get("text")).toBe(
+    "Hola, quiero hacer este pedido:\n- 2 x Polo (Rojo, M): S/ 70.00\n- 1 x Polo (Azul): S/ 20.00\nTotal: S/ 90.00",
+  );
+});
+
+test("en el carrito de un cliente, al recargar, una opción que el dueño quitó desaparece, y una que renombró o cambió de precio muestra lo nuevo", async ({
+  page,
+}) => {
+  const link = await tiendaCon({
+    nombre: "Polo",
+    descripcion: "",
+    variantes: [{ nombre: "Rojo", subvariantes: [{ nombre: "S", precio_centimos: 3000 }] }, "Azul"],
+  });
+  await page.goto(`/${link}`);
+  const polo = page.getByRole("article").filter({ hasText: "Polo" });
+  const elegir = (nombre: string) => polo.getByRole("radio", { name: nombre, exact: true }).check();
+  const agregar = () => polo.getByRole("button", { name: "Agregar" }).click();
+  await elegir("Rojo");
+  await elegir("S");
+  await agregar();
+  await agregar();
+  await elegir("Azul");
+  await agregar();
+
+  // El dueño cambia sus variantes mientras el cliente tiene el carrito.
+  const variantes = () =>
+    admin.from("variantes").select("id, productos!inner(tiendas!inner(slug))").eq("productos.tiendas.slug", link);
+  const { error: errorAlRenombrar } = await variantes()
+    .eq("nombre", "S")
+    .then(({ data }) => admin.from("variantes").update({ nombre: "Small", precio_centimos: 3200 }).eq("id", data![0].id));
+  if (errorAlRenombrar) throw errorAlRenombrar;
+  const { error: errorAlQuitar } = await variantes()
+    .eq("nombre", "Azul")
+    .then(({ data }) => admin.from("variantes").delete().eq("id", data![0].id));
+  if (errorAlQuitar) throw errorAlQuitar;
+  await page.reload();
+
+  const lineas = page.getByRole("region", { name: "Carrito" }).getByRole("listitem");
+  await expect(lineas).toHaveCount(1);
+  const small = lineas.filter({ hasText: "Polo (Rojo, Small)" });
+  await expect(small.getByText("Cantidad: 2")).toBeVisible();
+  await expect(small.getByText("S/ 64.00")).toBeVisible();
+});
