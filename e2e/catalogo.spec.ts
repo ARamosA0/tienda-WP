@@ -1,8 +1,13 @@
 import { test, expect } from "@playwright/test";
 import { admin, borrarCuentasCreadas, crearCuenta, linkNuevo, whatsappNuevo } from "./ayudantes";
 
-// Crea una tienda con esos productos, para los datos que no tiene tienda-demo. Devuelve su link.
-async function tiendaCon(...productos: { nombre: string; descripcion: string }[]) {
+// Una opción es solo su nombre, o su nombre y su precio. Una variante puede tener subvariantes.
+type OpcionDePrueba = string | { nombre: string; precio_centimos?: number };
+type VarianteDePrueba = OpcionDePrueba | { nombre: string; precio_centimos?: number; subvariantes: OpcionDePrueba[] };
+const opcion = (opcion: OpcionDePrueba) => (typeof opcion === "string" ? { nombre: opcion } : opcion);
+
+// Crea una tienda con esos productos y sus variantes, para los datos que no tiene tienda-demo. Devuelve su link.
+async function tiendaCon(...productos: { nombre: string; descripcion: string; variantes?: VarianteDePrueba[] }[]) {
   const cuenta = await crearCuenta();
   const { data: tienda, error } = await admin
     .from("tiendas")
@@ -10,15 +15,42 @@ async function tiendaCon(...productos: { nombre: string; descripcion: string }[]
     .select("id, slug")
     .single();
   if (error) throw error;
-  const { error: errorProducto } = await admin.from("productos").insert(
-    productos.map((producto) => ({
-      ...producto,
-      tienda_id: tienda.id,
-      precio_centimos: 1234550,
-      foto: "/demo/producto.svg",
-    })),
-  );
+  const { data: guardados, error: errorProducto } = await admin
+    .from("productos")
+    .insert(
+      productos.map(({ nombre, descripcion }) => ({
+        nombre,
+        descripcion,
+        tienda_id: tienda.id,
+        precio_centimos: 1234550,
+        foto: "/demo/producto.svg",
+      })),
+    )
+    .select("id, nombre");
   if (errorProducto) throw errorProducto;
+  for (const { nombre, variantes = [] } of productos) {
+    const producto_id = guardados.find((guardado) => guardado.nombre === nombre)!.id;
+    for (const [orden, variante] of variantes.entries()) {
+      const { subvariantes = [], ...datos } = { subvariantes: [], ...opcion(variante) };
+      const { data: guardada, error } = await admin
+        .from("variantes")
+        .insert({ producto_id, ...datos, orden })
+        .select("id")
+        .single();
+      if (error) throw error;
+      const { error: errorSub } = await admin
+        .from("variantes")
+        .insert(
+          subvariantes.map((subvariante, orden) => ({
+            producto_id,
+            variante_id: guardada.id,
+            ...opcion(subvariante),
+            orden,
+          })),
+        );
+      if (errorSub) throw errorSub;
+    }
+  }
   return tienda.slug as string;
 }
 
@@ -358,4 +390,141 @@ test("si el navegador no deja guardar el carrito, igual se puede comprar", async
   await expect(carrito.getByText("Cantidad: 1")).toBeVisible();
   await expect(carrito.getByRole("link", { name: "Enviar pedido por WhatsApp" })).toBeVisible();
   expect(errores).toEqual([]);
+});
+
+test("en el catálogo, elegir una variante y tocar 'Agregar' la pone en el carrito con su nombre, y otra variante va en otra línea", async ({
+  page,
+}) => {
+  const link = await tiendaCon({ nombre: "Taza", descripcion: "", variantes: ["Blanca", "Negra"] });
+  await page.goto(`/${link}`);
+  const taza = page.getByRole("article").filter({ hasText: "Taza" });
+
+  await taza.getByRole("radio", { name: "Blanca" }).check();
+  await taza.getByRole("button", { name: "Agregar" }).click();
+  await taza.getByRole("button", { name: "Agregar" }).click();
+  await taza.getByRole("radio", { name: "Negra" }).check();
+  await taza.getByRole("button", { name: "Agregar" }).click();
+
+  const lineas = page.getByRole("region", { name: "Carrito" }).getByRole("listitem");
+  await expect(lineas).toHaveCount(2);
+  await expect(lineas.filter({ hasText: "Taza (Blanca)" }).getByText("Cantidad: 2")).toBeVisible();
+  await expect(lineas.filter({ hasText: "Taza (Negra)" }).getByText("Cantidad: 1")).toBeVisible();
+});
+
+test("al elegir una variante con subvariantes aparecen sus subvariantes, y al agregar una queda como 'Polo (Rojo, M)'", async ({
+  page,
+}) => {
+  const link = await tiendaCon({
+    nombre: "Polo",
+    descripcion: "",
+    variantes: [{ nombre: "Rojo", subvariantes: ["S", "M"] }, { nombre: "Azul", subvariantes: ["L"] }, "Verde"],
+  });
+  await page.goto(`/${link}`);
+  const polo = page.getByRole("article").filter({ hasText: "Polo" });
+  const opcion = (nombre: string) => polo.getByRole("radio", { name: nombre, exact: true });
+  await expect(opcion("S")).toHaveCount(0);
+
+  await opcion("Rojo").check();
+  await expect(opcion("L")).toHaveCount(0);
+  await opcion("M").check();
+  await polo.getByRole("button", { name: "Agregar" }).click();
+
+  // Al cambiar de variante, la subvariante elegida se borra, también al volver.
+  await opcion("Azul").check();
+  await expect(opcion("M")).toHaveCount(0);
+  await opcion("Rojo").check();
+  await expect(opcion("M")).not.toBeChecked();
+  await polo.getByRole("button", { name: "Agregar" }).click();
+
+  await opcion("Verde").check();
+  await polo.getByRole("button", { name: "Agregar" }).click();
+
+  const lineas = page.getByRole("region", { name: "Carrito" }).getByRole("listitem");
+  await expect(lineas).toHaveCount(2);
+  await expect(lineas.filter({ hasText: "Polo (Rojo, M)" }).getByText("Cantidad: 1")).toBeVisible();
+  await expect(lineas.filter({ hasText: "Polo (Verde)" }).getByText("Cantidad: 1")).toBeVisible();
+});
+
+test("sin precio propio, una subvariante cuesta lo que su variante, y una variante lo que el producto", async ({
+  page,
+}) => {
+  // El producto cuesta S/ 12345.50.
+  const link = await tiendaCon({
+    nombre: "Polo",
+    descripcion: "",
+    variantes: [
+      { nombre: "Rojo", precio_centimos: 4000, subvariantes: ["S", { nombre: "XL", precio_centimos: 4500 }] },
+      { nombre: "Azul", subvariantes: ["M"] },
+      "Verde",
+    ],
+  });
+  await page.goto(`/${link}`);
+  const polo = page.getByRole("article").filter({ hasText: "Polo" });
+  const elegir = (nombre: string) => polo.getByRole("radio", { name: nombre, exact: true }).check();
+
+  await elegir("Rojo");
+  await elegir("XL");
+  await expect(polo.getByText("S/ 45.00")).toBeVisible();
+  await elegir("S");
+  await expect(polo.getByText("S/ 40.00")).toBeVisible();
+  await polo.getByRole("button", { name: "Agregar" }).click();
+  await elegir("Azul");
+  await elegir("M");
+  await polo.getByRole("button", { name: "Agregar" }).click();
+  await elegir("Verde");
+  await polo.getByRole("button", { name: "Agregar" }).click();
+
+  const lineas = page.getByRole("region", { name: "Carrito" }).getByRole("listitem");
+  await expect(lineas.filter({ hasText: "Polo (Rojo, S)" }).getByText("S/ 40.00")).toBeVisible();
+  await expect(lineas.filter({ hasText: "Polo (Azul, M)" }).getByText("S/ 12345.50")).toBeVisible();
+  await expect(lineas.filter({ hasText: "Polo (Verde)" }).getByText("S/ 12345.50")).toBeVisible();
+});
+
+test("si las opciones cuestan distinto, la tarjeta muestra 'Desde' y el precio más bajo hasta que el cliente elige", async ({
+  page,
+}) => {
+  // Los productos cuestan S/ 12345.50: lo que se muestra es el precio de las opciones.
+  const link = await tiendaCon(
+    {
+      nombre: "Polo",
+      descripcion: "",
+      variantes: [
+        {
+          nombre: "Rojo",
+          subvariantes: [
+            { nombre: "S", precio_centimos: 3000 },
+            { nombre: "XL", precio_centimos: 4500 },
+          ],
+        },
+        { nombre: "Azul", precio_centimos: 3500 },
+      ],
+    },
+    {
+      nombre: "Taza",
+      descripcion: "",
+      variantes: [
+        { nombre: "Blanca", precio_centimos: 2000 },
+        { nombre: "Negra", precio_centimos: 2000 },
+      ],
+    },
+  );
+  await page.goto(`/${link}`);
+  const polo = page.getByRole("article").filter({ hasText: "Polo" });
+  const elegir = (nombre: string) => polo.getByRole("radio", { name: nombre, exact: true }).check();
+
+  await expect(polo.getByText("Desde S/ 30.00")).toBeVisible();
+  // Al elegir una variante, el más bajo de sus subvariantes.
+  await elegir("Rojo");
+  await expect(polo.getByText("Desde S/ 30.00")).toBeVisible();
+  await elegir("XL");
+  await expect(polo.getByText("S/ 45.00")).toBeVisible();
+  await expect(polo.getByText("Desde")).toHaveCount(0);
+  await elegir("Azul");
+  await expect(polo.getByText("S/ 35.00")).toBeVisible();
+  await expect(polo.getByText("Desde")).toHaveCount(0);
+
+  // Si todas cuestan lo mismo, ese precio, sin "Desde".
+  const taza = page.getByRole("article").filter({ hasText: "Taza" });
+  await expect(taza.getByText("S/ 20.00")).toBeVisible();
+  await expect(taza.getByText("Desde")).toHaveCount(0);
 });

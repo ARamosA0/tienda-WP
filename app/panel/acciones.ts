@@ -64,6 +64,14 @@ function datosDelProducto(formulario: FormData) {
   };
 }
 
+// Una variante o subvariante como la escribe el dueño. Sin precio, cuesta lo de arriba (null).
+type OpcionEscrita = { nombre: string; precio: string; descripcion: string };
+const datosDeOpcion = ({ nombre, precio, descripcion }: OpcionEscrita) => ({
+  nombre,
+  descripcion,
+  precio_centimos: precio.trim() ? precioEnCentimos(precio) : null,
+});
+
 // Devuelve el mensaje de error que ve el dueño, o null si guardó el producto.
 // La foto ya está subida: llega su ruta en el espacio de fotos.
 export async function agregarProducto(formulario: FormData) {
@@ -81,12 +89,40 @@ export async function agregarProducto(formulario: FormData) {
     if (guardado) return editarProducto(guardado.id, formulario);
   }
 
-  const { error } = await supabase.from("productos").insert({
-    tienda_id: Number(formulario.get("tienda_id")),
-    ...datosDelProducto(formulario),
-    foto: String(formulario.get("foto")),
-  });
+  const { data: producto, error } = await supabase
+    .from("productos")
+    .insert({
+      tienda_id: Number(formulario.get("tienda_id")),
+      ...datosDelProducto(formulario),
+      foto: String(formulario.get("foto")),
+    })
+    .select("id")
+    .single();
   if (error) return mensajeDe(error);
+
+  // Primero las variantes y después sus subvariantes, que necesitan el id de su variante.
+  const variantes: (OpcionEscrita & { subvariantes: OpcionEscrita[] })[] = JSON.parse(
+    String(formulario.get("variantes") ?? "[]"),
+  );
+  if (variantes.length) {
+    const { data: guardadas, error: errorVariantes } = await supabase
+      .from("variantes")
+      .insert(variantes.map((variante, orden) => ({ producto_id: producto.id, ...datosDeOpcion(variante), orden })))
+      .select("id, orden");
+    if (errorVariantes) throw errorVariantes;
+    const subvariantes = guardadas.flatMap(({ id, orden }) =>
+      variantes[orden].subvariantes.map((subvariante, ordenSub) => ({
+        producto_id: producto.id,
+        variante_id: id,
+        ...datosDeOpcion(subvariante),
+        orden: ordenSub,
+      })),
+    );
+    if (subvariantes.length) {
+      const { error: errorSubvariantes } = await supabase.from("variantes").insert(subvariantes);
+      if (errorSubvariantes) throw errorSubvariantes;
+    }
+  }
   // Vuelve a leer el panel para que la lista muestre el producto nuevo.
   refresh();
   return null;

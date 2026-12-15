@@ -13,7 +13,7 @@ export function Tienda({
   productos: Producto[];
   whatsapp: string | null;
 }) {
-  const [cantidades, setCantidades] = useState<Record<number, number>>({});
+  const [cantidades, setCantidades] = useState<Record<string, number>>({});
   const clave = `carrito:${slug}`;
 
   // El carrito se guarda en la pestaña: sin esto se pierde al recargar o al volver de WhatsApp.
@@ -34,12 +34,12 @@ export function Tienda({
     } catch {}
   }, [clave, cantidades]);
 
-  function sumarUno(id: number) {
-    setCantidades((actual) => ({ ...actual, [id]: (actual[id] ?? 0) + 1 }));
+  function sumarUno(clave: string) {
+    setCantidades((actual) => ({ ...actual, [clave]: (actual[clave] ?? 0) + 1 }));
   }
 
-  function quitarUno(id: number) {
-    setCantidades((actual) => ({ ...actual, [id]: actual[id] - 1 }));
+  function quitarUno(clave: string) {
+    setCantidades((actual) => ({ ...actual, [clave]: actual[clave] - 1 }));
   }
 
   return (

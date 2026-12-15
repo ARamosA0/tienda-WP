@@ -8,6 +8,7 @@ import { errorDePrecio } from "@/lib/precio";
 import { direccionDeFoto, MENSAJE_NOMBRE } from "@/lib/producto";
 import { clienteSupabaseNavegador, sesionTerminada } from "@/lib/supabase/navegador";
 import { agregarProducto, editarProducto, recargar } from "./acciones";
+import { EditorVariantes } from "./editor-variantes";
 
 // Códigos con los que el almacenamiento rechaza una foto (límites en supabase/migrations).
 const mensajesFoto: Record<string, string> = {
@@ -29,6 +30,8 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
   // aunque vuelvan a su valor de antes: ese intento pudo guardarse.
   const cambiados = useRef(new Set<string>());
   const [error, setError] = useState<string | null>(null);
+  // Cambia al vaciar el formulario, para que el editor de variantes empiece de nuevo.
+  const [vueltas, setVueltas] = useState(0);
   const [guardando, startTransition] = useTransition();
 
   // onSubmit y no action: React vacía los formularios con action al terminar,
@@ -48,6 +51,7 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
       setError(mensaje);
       if (mensaje) return;
       formulario.reset();
+      setVueltas((v) => v + 1);
       fotoSubida.current = null;
       fotosIntentadas.current = [];
       dialogo.current?.close();
@@ -118,6 +122,7 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
           if (!producto && !fotosIntentadas.current.length) return;
           if (error) recargar().catch(console.error);
           evento.currentTarget.querySelector("form")?.reset();
+          setVueltas((v) => v + 1);
           fotoSubida.current = null;
           fotosIntentadas.current = [];
           cambiados.current.clear();
@@ -163,6 +168,8 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
               placeholder="35.50"
               defaultValue={producto && (producto.precio_centimos / 100).toFixed(2)}
             />
+            {/* Al editar llega en el paso 7 de la historia 5. */}
+            {!producto && <EditorVariantes key={vueltas} />}
             {error && (
               <p role="alert" className="text-sm text-red-700">
                 {error}

@@ -1,5 +1,5 @@
 import { soles } from "@/lib/precio";
-import type { Producto } from "./catalogo";
+import { opcionesDe, type Producto } from "./catalogo";
 
 const botonCantidad =
   "grid size-11 place-items-center lg:size-8 rounded-md border border-line text-lg leading-none hover:border-ink";
@@ -12,22 +12,20 @@ export function Carrito({
   onQuitar,
 }: {
   productos: Producto[];
-  cantidades: Record<number, number>;
+  cantidades: Record<string, number>;
   // null mientras la tienda no tenga número: el pedido no se puede enviar.
   whatsapp: string | null;
-  onSumar: (id: number) => void;
-  onQuitar: (id: number) => void;
+  onSumar: (clave: string) => void;
+  onQuitar: (clave: string) => void;
 }) {
-  const enCarrito = productos.filter((producto) => cantidades[producto.id]);
-  const total = enCarrito.reduce(
-    (suma, producto) => suma + producto.precio_centimos * cantidades[producto.id],
-    0,
-  );
+  const lineas = productos.flatMap(opcionesDe);
+  const enCarrito = lineas.filter((linea) => cantidades[linea.clave]);
+  const total = enCarrito.reduce((suma, linea) => suma + linea.precio_centimos * cantidades[linea.clave], 0);
   const mensaje = [
     "Hola, quiero hacer este pedido:",
     ...enCarrito.map(
-      (producto) =>
-        `- ${cantidades[producto.id]} x ${producto.nombre}: ${soles(producto.precio_centimos * cantidades[producto.id])}`,
+      (linea) =>
+        `- ${cantidades[linea.clave]} x ${linea.nombre}: ${soles(linea.precio_centimos * cantidades[linea.clave])}`,
     ),
     `Total: ${soles(total)}`,
   ].join("\n");
@@ -48,25 +46,25 @@ export function Carrito({
         ) : (
           <>
             <ul className="mt-4 divide-y divide-line lg:overflow-y-auto">
-              {enCarrito.map((producto) => (
-                <li key={producto.id} className="py-4">
-                  <p className="font-medium leading-snug wrap-anywhere">{producto.nombre}</p>
+              {enCarrito.map((linea) => (
+                <li key={linea.clave} className="py-4">
+                  <p className="font-medium leading-snug wrap-anywhere">{linea.nombre}</p>
                   <div className="mt-2 flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <button
                         aria-label="Quitar uno"
-                        onClick={() => onQuitar(producto.id)}
+                        onClick={() => onQuitar(linea.clave)}
                         className={botonCantidad}
                       >
                         −
                       </button>
                       <span className="min-w-4 text-center tabular-nums">
                         <span className="sr-only">Cantidad: </span>
-                        {cantidades[producto.id]}
+                        {cantidades[linea.clave]}
                       </span>
                       <button
                         aria-label="Sumar uno"
-                        onClick={() => onSumar(producto.id)}
+                        onClick={() => onSumar(linea.clave)}
                         className={botonCantidad}
                       >
                         +
@@ -74,7 +72,7 @@ export function Carrito({
                     </div>
                     <span className="tabular-nums">
                       <span className="sr-only">Subtotal: </span>
-                      {soles(producto.precio_centimos * cantidades[producto.id])}
+                      {soles(linea.precio_centimos * cantidades[linea.clave])}
                     </span>
                   </div>
                 </li>

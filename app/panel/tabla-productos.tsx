@@ -34,6 +34,17 @@ function paraBuscar(texto: string) {
 
 // Si un dato se repite en la dirección (?nombre=polo&nombre=gorra), llega como lista.
 type Dato = string | string[];
+// "Rojo (S, M) · Azul": cada variante con sus subvariantes entre paréntesis.
+function textoVariantes(variantes: { id: number; nombre: string; variante_id: number | null }[]) {
+  return variantes
+    .filter((variante) => !variante.variante_id)
+    .map((variante) => {
+      const subvariantes = variantes.filter((otra) => otra.variante_id === variante.id).map((otra) => otra.nombre);
+      return subvariantes.length ? `${variante.nombre} (${subvariantes.join(", ")})` : variante.nombre;
+    })
+    .join(" · ");
+}
+
 export type SearchParams = Promise<{ pagina?: Dato; nombre?: Dato; orden?: Dato }>;
 
 export async function TablaProductos({ searchParams }: { searchParams: SearchParams }) {
@@ -58,7 +69,10 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
   // La regla de acceso solo deja ver los productos de la tienda del dueño.
   let consulta = supabase
     .from("productos")
-    .select("id, tienda_id, nombre, descripcion, precio_centimos, foto, creado_en, activo", { count: "exact" });
+    .select("id, tienda_id, nombre, descripcion, precio_centimos, foto, creado_en, activo, variantes(id, nombre, variante_id, precio_centimos, descripcion)", {
+      count: "exact",
+    })
+    .order("orden", { referencedTable: "variantes" });
   // Con una expresión regular y no con ilike: ahí %, _ y * son comodines, y * no se puede escapar.
   if (nombre) consulta = consulta.regexMatch("nombre_para_buscar", paraBuscar(nombre));
   const { data: productos, count, error } = await consulta
@@ -134,6 +148,11 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
                 {!producto.activo && (
                   <span className="inline-block rounded bg-photo px-1.5 text-xs leading-5 whitespace-nowrap text-muted">
                     Desactivado
+                  </span>
+                )}
+                {producto.variantes.length > 0 && (
+                  <span className="block text-sm font-normal text-muted">
+                    {textoVariantes(producto.variantes)}
                   </span>
                 )}
               </td>

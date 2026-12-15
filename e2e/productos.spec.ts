@@ -1710,3 +1710,100 @@ test("si la sesión terminó, al cancelar la edición el panel sigue igual", asy
   await expect(page.getByRole("row").filter({ hasText: "S/ 35.50" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Tu tienda" })).toBeVisible();
 });
+
+test("al agregar un producto con variantes, la tabla del panel las lista", async ({ page }) => {
+  await entrarComoDuenoConTienda(page);
+  await page.getByRole("button", { name: "Agregar producto" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Agregar producto" });
+  await dialogo.getByLabel("Foto").setInputFiles(FOTO_PNG);
+  await dialogo.getByLabel("Nombre").fill("Taza");
+  await dialogo.getByLabel("Precio").fill("20");
+  for (const [i, nombre] of ["Blanca", "Negra"].entries()) {
+    await dialogo.getByRole("button", { name: "Agregar variante" }).click();
+    await dialogo.getByLabel(`Variante ${i + 1}`).fill(nombre);
+  }
+
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+
+  await expect(dialogo).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "Taza" }).getByText("Blanca · Negra")).toBeVisible();
+  // El siguiente producto empieza sin variantes.
+  await page.getByRole("button", { name: "Agregar producto" }).click();
+  await expect(dialogo.getByRole("button", { name: "Agregar variante" })).toBeVisible();
+  await expect(dialogo.getByLabel("Variante 1")).toHaveCount(0);
+});
+
+test("las variantes pueden tener subvariantes, y la tabla las muestra dentro de su variante", async ({ page }) => {
+  await entrarComoDuenoConTienda(page);
+  await page.getByRole("button", { name: "Agregar producto" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Agregar producto" });
+  await dialogo.getByLabel("Foto").setInputFiles(FOTO_PNG);
+  await dialogo.getByLabel("Nombre").fill("Polo");
+  await dialogo.getByLabel("Precio").fill("35");
+  for (const [i, [variante, subvariantes]] of ([
+    ["Rojo", ["S", "M"]],
+    ["Azul", []],
+    ["Verde", ["L"]],
+  ] as const).entries()) {
+    await dialogo.getByRole("button", { name: "Agregar variante" }).click();
+    // Exacto: "Subvariante 2 de Rojo" también contiene "variante 2".
+    await dialogo.getByLabel(`Variante ${i + 1}`, { exact: true }).fill(variante);
+    for (const [j, subvariante] of subvariantes.entries()) {
+      await dialogo.getByRole("button", { name: `Agregar subvariante a ${variante}` }).click();
+      await dialogo.getByLabel(`Subvariante ${j + 1} de ${variante}`).fill(subvariante);
+    }
+  }
+
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+
+  await expect(dialogo).toBeHidden();
+  await expect(
+    page.getByRole("row").filter({ hasText: "Polo" }).getByText("Rojo (S, M) · Azul · Verde (L)"),
+  ).toBeVisible();
+});
+
+test("una variante o una subvariante agregada con precio y descripción muestra los dos al elegirla en el catálogo, y el carrito usa ese precio", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await page.getByRole("button", { name: "Agregar producto" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Agregar producto" });
+  await dialogo.getByLabel("Foto").setInputFiles(FOTO_PNG);
+  await dialogo.getByLabel("Nombre").fill("Torta");
+  await dialogo.getByLabel("Precio").fill("50");
+  const llenar = async (etiqueta: string, nombre: string, precio: string, descripcion: string) => {
+    await dialogo.getByLabel(etiqueta, { exact: true }).fill(nombre);
+    await dialogo.getByLabel(`Precio de ${nombre}`).fill(precio);
+    await dialogo.getByLabel(`Descripción de ${nombre}`).fill(descripcion);
+  };
+  await dialogo.getByRole("button", { name: "Agregar variante" }).click();
+  await llenar("Variante 1", "Chocolate", "60", "Con fudge");
+  await dialogo.getByRole("button", { name: "Agregar subvariante a Chocolate" }).click();
+  await llenar("Subvariante 1 de Chocolate", "Grande", "80,50", "Para 12 personas");
+  await dialogo.getByRole("button", { name: "Agregar variante" }).click();
+  await llenar("Variante 2", "Vainilla", "55", "Con crema");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialogo).toBeHidden();
+
+  await page.goto(`/${tienda.slug}`);
+  const torta = page.getByRole("article").filter({ hasText: "Torta" });
+  await torta.getByRole("radio", { name: "Vainilla" }).check();
+  await expect(torta.getByText("S/ 55.00")).toBeVisible();
+  await expect(torta.getByText("Con crema")).toBeVisible();
+  await torta.getByRole("button", { name: "Agregar" }).click();
+
+  await torta.getByRole("radio", { name: "Chocolate" }).check();
+  await torta.getByRole("radio", { name: "Grande" }).check();
+  await expect(torta.getByText("S/ 80.50")).toBeVisible();
+  await expect(torta.getByText("Con fudge")).toBeVisible();
+  await expect(torta.getByText("Para 12 personas")).toBeVisible();
+  await expect(torta.getByText("Con crema")).toHaveCount(0);
+  await torta.getByRole("button", { name: "Agregar" }).click();
+
+  const carrito = page.getByRole("region", { name: "Carrito" });
+  await expect(carrito.getByRole("listitem").filter({ hasText: "Torta (Vainilla)" }).getByText("S/ 55.00")).toBeVisible();
+  await expect(
+    carrito.getByRole("listitem").filter({ hasText: "Torta (Chocolate, Grande)" }).getByText("S/ 80.50"),
+  ).toBeVisible();
+  await expect(carrito.getByText("S/ 135.50")).toBeVisible();
+});
