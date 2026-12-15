@@ -114,7 +114,7 @@ export async function agregarProducto(formulario: FormData) {
       .in("foto", fotosIntentadas)
       .maybeSingle();
     if (error) throw error;
-    if (guardado) return editarProducto(guardado.id, formulario);
+    if (guardado) return editar(guardado.id, formulario, null);
   }
 
   const { data: producto, error } = await supabase
@@ -137,6 +137,12 @@ export async function agregarProducto(formulario: FormData) {
 
 // Devuelve el mensaje de error que ve el dueño, o null si guardó los cambios.
 export async function editarProducto(id: number, formulario: FormData) {
+  return editar(id, formulario, JSON.parse(String(formulario.get("quitadas") ?? "[]")));
+}
+
+// quitadas: las variantes que el dueño quitó en el diálogo. Es null en el reintento de agregar,
+// y entonces se quitan las que no están en la lista: el intento anterior pudo guardar alguna.
+async function editar(id: number, formulario: FormData, quitadas: number[] | null) {
   const supabase = await clienteSupabase();
   // Si el dueño no eligió otra foto, no llega ninguna y queda la que tenía.
   const foto = formulario.get("foto") ?? undefined;
@@ -150,12 +156,7 @@ export async function editarProducto(id: number, formulario: FormData) {
   if (!anterior) return yaNoExiste;
 
   // Primero las variantes: si no se pueden guardar, el producto queda como estaba.
-  const errorVariantes = await guardarVariantes(
-    supabase,
-    id,
-    formulario,
-    JSON.parse(String(formulario.get("quitadas") ?? "[]")),
-  );
+  const errorVariantes = await guardarVariantes(supabase, id, formulario, quitadas);
   if (errorVariantes) return errorVariantes;
 
   // La regla de acceso solo deja cambiar los productos de la tienda del dueño. Si solo

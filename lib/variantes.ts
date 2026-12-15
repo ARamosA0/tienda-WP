@@ -6,7 +6,9 @@ export type VarianteEscrita = OpcionEscrita & { subvariantes: OpcionEscrita[] };
 
 export const MENSAJE_NOMBRE_VARIANTE = "Escribe el nombre de cada variante y subvariante, o quita las que no uses.";
 
-const vacia = ({ nombre, precio, descripcion }: OpcionEscrita) => !`${nombre}${precio}${descripcion}`.trim();
+// Una guardada nunca está vacía: si el dueño borra su nombre, se le pide que lo escriba.
+const vacia = ({ id, nombre, precio, descripcion }: OpcionEscrita) =>
+  !id && !`${nombre}${precio}${descripcion}`.trim();
 
 // Sin las filas que el dueño agregó y dejó en blanco: no cuentan.
 export function sinVacias(variantes: VarianteEscrita[]) {

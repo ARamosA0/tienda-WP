@@ -59,6 +59,7 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 ### Catálogo y productos
 
 - Producto: foto, descripción (ahí el dueño agrega más detalles) y precio. Tiene variantes y categoría.
+- Las variantes pueden tener subvariantes (solo dos niveles). Cada una tiene nombre, y precio y descripción opcionales: sin precio, usa el de arriba.
 - El cliente navega y filtra el catálogo por categorías.
 - El dueño puede desactivar un producto: los clientes no lo ven en el catálogo, y el dueño lo ve en su panel como desactivado. Desactivar no es quitar: quitar un producto lo borra.
 

@@ -2363,3 +2363,105 @@ test("al editar desde una pestaña vieja, no se borran las variantes que se suma
     { nombre: "Azul", precio_centimos: null },
   ]);
 });
+
+test("al editar, borrar el nombre de una variante o subvariante guardada pide escribirlo, y no guarda nada", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const { data: producto, error } = await admin
+    .from("productos")
+    .insert({ tienda_id: tienda.id, nombre: "Polo", descripcion: "", precio_centimos: 3500, foto: "/demo/producto.svg" })
+    .select("id")
+    .single();
+  if (error) throw error;
+  const { data: rojo, error: errorRojo } = await admin
+    .from("variantes")
+    .insert({ producto_id: producto.id, nombre: "Rojo", orden: 0 })
+    .select("id")
+    .single();
+  if (errorRojo) throw errorRojo;
+  const { error: errorResto } = await admin.from("variantes").insert([
+    { producto_id: producto.id, variante_id: rojo.id, nombre: "S", orden: 0 },
+    { producto_id: producto.id, nombre: "Azul", orden: 1 },
+  ]);
+  if (errorResto) throw errorResto;
+  await page.reload();
+
+  await page.getByRole("button", { name: "Editar" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  const campo = (etiqueta: string) => dialogo.getByLabel(etiqueta, { exact: true });
+  const aviso = dialogo.getByText("Escribe el nombre de cada variante y subvariante, o quita las que no uses.");
+  await campo("Variante 2").fill("");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(aviso).toBeVisible();
+
+  await campo("Variante 2").fill("Azul");
+  await campo("Subvariante 1 de Rojo").fill("");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(aviso).toBeVisible();
+  // Sigue abierto para corregir.
+  await expect(dialogo).toBeVisible();
+  const { data: quedan } = await admin.from("variantes").select("nombre").eq("producto_id", producto.id).order("id");
+  expect(quedan?.map(({ nombre }) => nombre)).toEqual(["Rojo", "S", "Azul"]);
+});
+
+test("si se perdió la respuesta al agregar, al intentar de nuevo se guarda el nombre corregido de una variante", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await page.getByRole("button", { name: "Agregar producto" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Agregar producto" });
+  const campo = (etiqueta: string) => dialogo.getByLabel(etiqueta, { exact: true });
+  await dialogo.getByLabel("Foto").setInputFiles(FOTO_PNG);
+  await dialogo.getByLabel("Nombre").fill("Polo");
+  await dialogo.getByLabel("Precio").fill("35");
+  await dialogo.getByRole("button", { name: "Agregar variante" }).click();
+  await campo("Variante 1").fill("rojo");
+  await dialogo.getByRole("button", { name: "Agregar subvariante a rojo" }).click();
+  await campo("Subvariante 1 de rojo").fill("s ");
+  await perderRespuesta(page);
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialogo.getByText("No pudimos guardar el producto.")).toBeVisible();
+
+  // Antes de intentar de nuevo, corrige las mayúsculas.
+  await campo("Variante 1").fill("Rojo");
+  await campo("Subvariante 1 de Rojo").fill("S");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+
+  await expect(dialogo).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "Polo" }).getByText("Rojo (S)")).toBeVisible();
+  const { data: producto } = await admin.from("productos").select("id").eq("tienda_id", tienda.id).single();
+  const { data: quedan } = await admin.from("variantes").select("nombre").eq("producto_id", producto!.id).order("id");
+  expect(quedan?.map(({ nombre }) => nombre)).toEqual(["Rojo", "S"]);
+});
+
+test("si se perdió la respuesta al agregar, al intentar de nuevo no quedan las variantes que el dueño quitó o renombró", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await page.getByRole("button", { name: "Agregar producto" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Agregar producto" });
+  const campo = (etiqueta: string) => dialogo.getByLabel(etiqueta, { exact: true });
+  await dialogo.getByLabel("Foto").setInputFiles(FOTO_PNG);
+  await dialogo.getByLabel("Nombre").fill("Polo");
+  await dialogo.getByLabel("Precio").fill("35");
+  await dialogo.getByRole("button", { name: "Agregar variante" }).click();
+  await campo("Variante 1").fill("Rojo");
+  await dialogo.getByRole("button", { name: "Agregar subvariante a Rojo" }).click();
+  await campo("Subvariante 1 de Rojo").fill("S");
+  await dialogo.getByRole("button", { name: "Agregar variante" }).click();
+  await campo("Variante 2").fill("Azul");
+  await perderRespuesta(page);
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialogo.getByText("No pudimos guardar el producto.")).toBeVisible();
+
+  // Antes de intentar de nuevo, quita Azul y renombra S.
+  await dialogo.getByRole("button", { name: "Quitar Azul", exact: true }).click();
+  await campo("Subvariante 1 de Rojo").fill("Small");
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+
+  await expect(dialogo).toBeHidden();
+  const { data: producto } = await admin.from("productos").select("id").eq("tienda_id", tienda.id).single();
+  const { data: quedan } = await admin.from("variantes").select("nombre").eq("producto_id", producto!.id).order("id");
+  expect(quedan?.map(({ nombre }) => nombre)).toEqual(["Rojo", "Small"]);
+});
