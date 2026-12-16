@@ -1,10 +1,15 @@
 import Form from "next/form";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { soles } from "@/app/[tienda]/catalogo";
+import { soles } from "@/lib/precio";
 import { direccionDeFoto } from "@/lib/producto";
 import { clienteSupabase } from "@/lib/supabase/server";
+import { CambiarActivo } from "./cambiar-activo";
+import { FormularioProducto } from "./formulario-producto";
+import { quitarProducto } from "./acciones";
+import { Quitar } from "./quitar";
 import { SelectorOrden } from "./selector-orden";
+import type { Categoria } from "./categorias";
 
 // Hora de Lima: el servidor (Vercel) corre en UTC.
 const fecha = new Intl.DateTimeFormat("es-PE", { dateStyle: "medium", timeZone: "America/Lima" });
@@ -19,12 +24,42 @@ const ORDENES = [
   { valor: "precio-mayor", texto: "Precio: de mayor a menor", columna: "precio_centimos", ascending: false },
 ];
 
-export type SearchParams = Promise<{ pagina?: string; nombre?: string; orden?: string }>;
+// En minúsculas y sin tildes, como nombre_para_buscar (supabase/migrations), y con
+// los símbolos escapados para que cuenten como texto.
+function paraBuscar(texto: string) {
+  return texto
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+}
 
-export async function TablaProductos({ searchParams }: { searchParams: SearchParams }) {
+// Si un dato se repite en la dirección (?nombre=polo&nombre=gorra), llega como lista.
+type Dato = string | string[];
+// "Rojo (S, M) · Azul": cada variante con sus subvariantes entre paréntesis.
+function textoVariantes(variantes: { id: number; nombre: string; variante_id: number | null }[]) {
+  return variantes
+    .filter((variante) => !variante.variante_id)
+    .map((variante) => {
+      const subvariantes = variantes.filter((otra) => otra.variante_id === variante.id).map((otra) => otra.nombre);
+      return subvariantes.length ? `${variante.nombre} (${subvariantes.join(", ")})` : variante.nombre;
+    })
+    .join(" · ");
+}
+
+export type SearchParams = Promise<{ pagina?: Dato; nombre?: Dato; orden?: Dato }>;
+
+// categorias: las de la tienda, para el diálogo de editar.
+export async function TablaProductos({
+  searchParams,
+  categorias,
+}: {
+  searchParams: SearchParams;
+  categorias: Categoria[];
+}) {
   const { pagina: textoPagina, nombre: textoNombre = "", orden: textoOrden } = await searchParams;
   // El teclado del celular agrega un espacio al aceptar una sugerencia.
-  const nombre = textoNombre.trim();
+  const nombre = [textoNombre].flat()[0].trim();
   const orden = ORDENES.find(({ valor }) => valor === textoOrden) ?? ORDENES[0];
   // La página viene de la dirección: cualquier cosa que no sea un número cuenta como la 1.
   const pagina = Math.max(1, Math.floor(Number(textoPagina)) || 1);
@@ -43,8 +78,13 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
   // La regla de acceso solo deja ver los productos de la tienda del dueño.
   let consulta = supabase
     .from("productos")
-    .select("id, nombre, precio_centimos, foto, creado_en", { count: "exact" });
-  if (nombre) consulta = consulta.ilike("nombre", `%${nombre}%`);
+    .select("id, tienda_id, nombre, descripcion, precio_centimos, foto, creado_en, activo, variantes(id, nombre, variante_id, precio_centimos, descripcion), categorias(id, nombre)", {
+      count: "exact",
+    })
+    .order("orden", { referencedTable: "variantes" })
+    .order("nombre", { referencedTable: "categorias" });
+  // Con una expresión regular y no con ilike: ahí %, _ y * son comodines, y * no se puede escapar.
+  if (nombre) consulta = consulta.regexMatch("nombre_para_buscar", paraBuscar(nombre));
   const { data: productos, count, error } = await consulta
     .order(orden.columna, { ascending: orden.ascending })
     // Desempate: sin él, dos productos iguales podrían repetirse o faltar entre páginas.
@@ -80,8 +120,9 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
         </div>
         <SelectorOrden opciones={ORDENES} elegido={orden.valor} />
       </Form>
-      {/* En el celular cada fila es una tarjeta: la foto a la izquierda, el nombre
-          arriba, y el precio y la fecha debajo. Desde sm es una tabla con columnas. */}
+      {/* En el celular cada fila es una tarjeta: la foto a la izquierda; el nombre,
+          el precio y la fecha, uno debajo del otro; y los botones en su propia línea.
+          Desde sm es una tabla con columnas. */}
       <table className="mt-4 block w-full text-left sm:table">
         <thead className="hidden text-sm text-muted sm:table-header-group">
           <tr>
@@ -91,27 +132,60 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
             <th className="pb-2 font-medium">Nombre</th>
             <th className="pb-2 font-medium">Precio</th>
             <th className="pb-2 font-medium">Subido</th>
+            <th className="pb-2 font-medium">
+              <span className="sr-only">Acciones</span>
+            </th>
           </tr>
         </thead>
         <tbody className="block sm:table-row-group">
           {productos.map((producto) => (
             <tr
               key={producto.id}
-              className="grid grid-cols-[3.5rem_1fr_auto] items-center gap-x-3 border-t border-line py-3 sm:table-row"
+              className="grid grid-cols-[3.5rem_1fr] items-center gap-x-3 border-t border-line py-3 sm:table-row"
             >
-              <td className="row-span-2 sm:w-16 sm:py-3 sm:pr-3">
+              <td className="row-span-3 sm:w-16 sm:py-3 sm:pr-3">
                 {/* eslint-disable-next-line @next/next/no-img-element -- igual que en el catálogo */}
                 <img
                   src={direccionDeFoto(producto.foto)}
                   alt={producto.nombre}
                   width={56}
                   height={56}
-                  className="aspect-square w-14 rounded-lg bg-photo object-cover sm:w-12"
+                  className={`aspect-square w-14 rounded-lg bg-photo object-cover sm:w-12 ${producto.activo ? "" : "opacity-40"}`}
                 />
               </td>
-              <td className="col-span-2 font-medium wrap-anywhere sm:py-3 sm:pr-3">{producto.nombre}</td>
+              <td className="font-medium wrap-anywhere sm:py-3 sm:pr-3">
+                {producto.nombre}{" "}
+                {!producto.activo && (
+                  <span className="inline-block rounded bg-photo px-1.5 text-xs leading-5 whitespace-nowrap text-muted">
+                    Desactivado
+                  </span>
+                )}
+                {producto.variantes.length > 0 && (
+                  <span className="block text-sm font-normal text-muted">
+                    {textoVariantes(producto.variantes)}
+                  </span>
+                )}
+                {producto.categorias.length > 0 && (
+                  <span className="block text-sm font-normal text-muted">
+                    Categorías: {producto.categorias.map(({ nombre }: { nombre: string }) => nombre).join(", ")}
+                  </span>
+                )}
+              </td>
               <td className="whitespace-nowrap tabular-nums sm:py-3 sm:pr-3">{soles(producto.precio_centimos)}</td>
-              <td className="text-sm whitespace-nowrap text-muted sm:py-3">{fecha.format(new Date(producto.creado_en))}</td>
+              <td className="text-sm whitespace-nowrap text-muted sm:py-3 sm:pr-3">{fecha.format(new Date(producto.creado_en))}</td>
+              <td className="col-span-2 sm:w-0 sm:py-3">
+                <div className="mt-3 grid grid-cols-3 gap-2 sm:mt-0 sm:grid-cols-[repeat(3,auto)]">
+                  <FormularioProducto tiendaId={producto.tienda_id} producto={producto} categorias={categorias} />
+                  <CambiarActivo id={producto.id} nombre={producto.nombre} activo={producto.activo} />
+                  <Quitar
+                    id={producto.id}
+                    nombre={producto.nombre}
+                    elemento="el producto"
+                    aviso="Se borra de tu tienda y de tu catálogo, y no se puede deshacer."
+                    action={quitarProducto}
+                  />
+                </div>
+              </td>
             </tr>
           ))}
         </tbody>

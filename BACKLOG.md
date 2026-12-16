@@ -7,12 +7,13 @@ Contexto, reglas de negocio y decisiones: [CLAUDE.md](CLAUDE.md).
 - [x] 1. Como equipo, quiero definir el stack, para construir sobre una base acordada.
 - [x] 2. Como cliente, quiero ver el catálogo de una tienda, armar un carrito y enviarlo por WhatsApp con un botón, para hacer mi pedido. Requiere: #1
 - [x] 3. Como dueño, quiero registrarme con correo y contraseña y crear mi tienda con su link y su número de WhatsApp, para recibir pedidos de mis clientes. Requiere: #2
-- [ ] 4. Como dueño, quiero agregar productos con foto, nombre, descripción y precio, para que aparezcan en mi catálogo. Requiere: #3. Detalle: [documents/historia/#4.md](documents/historia/%234.md)
-- [ ] 4b. Como dueño, quiero editar el nombre, la descripción, el precio o la foto de un producto, para corregirlo o actualizarlo. Requiere: #4
-- [ ] 4c. Como dueño, quiero quitar un producto, para que se borre de mi tienda y deje de aparecer en mi catálogo. Requiere: #4
-- [ ] 4d. Como dueño, quiero desactivar un producto y volver a activarlo, para que mis clientes no lo vean sin tener que quitarlo. Requiere: #4
-- [ ] 5. Como dueño, quiero definir variantes de un producto, para que el cliente elija la que quiere al agregarla al carrito. Requiere: #4
-- [ ] 6. Como dueño, quiero agrupar mis productos en categorías, para que el cliente navegue y filtre el catálogo por ellas. Requiere: #4
+- [x] 4. Como dueño, quiero agregar productos con foto, nombre, descripción y precio, para que aparezcan en mi catálogo. Requiere: #3. Detalle: [documents/historia/#4.md](documents/historia/%234.md)
+- [x] 4b. Como dueño, quiero editar el nombre, la descripción, el precio o la foto de un producto, para corregirlo o actualizarlo. Requiere: #4
+- [x] 4c. Como dueño, quiero quitar un producto, para que se borre de mi tienda y deje de aparecer en mi catálogo. Requiere: #4
+- [x] 4d. Como dueño, quiero desactivar un producto y volver a activarlo, para que mis clientes no lo vean sin tener que quitarlo. Requiere: #4
+- [x] 5. Como dueño, quiero definir variantes de un producto, y subvariantes dentro de cada variante, para que el cliente elija la que quiere al agregarla al carrito. Requiere: #4. Detalle: [documents/historia/#5.md](documents/historia/%235.md)
+- [x] 5b. Como dueño, quiero que un producto nuevo y sus variantes se guarden juntos, para que, si algo falla a mitad, el producto no quede en mi catálogo sin sus variantes. Hoy se guardan en dos pasos y, si el dueño cancela tras el error, el producto queda a la venta sin opciones. Requiere: #5
+- [ ] 6. Como dueño, quiero agrupar mis productos en categorías, para que el cliente navegue y filtre el catálogo por ellas. Requiere: #4. Detalle: [documents/historia/#6.md](documents/historia/%236.md)
 - [ ] 7. Como dueño, quiero poner descuentos en porcentaje o monto fijo, con fechas opcionales, a un producto o a una categoría, para que el cliente vea el precio rebajado en el catálogo y en el carrito. Incluye ordenar por descuento la tabla de productos del panel. Requiere: #6
 - [ ] 8. Como dueño, quiero conectar mi número de WhatsApp a la plataforma, para que mi tienda responda en automático. Requiere: #3
 - [ ] 9. Como cliente, quiero recibir una respuesta automática al enviar mi carrito, para saber que la tienda recibió mi pedido. Requiere: #8

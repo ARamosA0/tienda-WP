@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 
 // Antes de mostrar el panel: renueva la sesión del dueño si venció y, si no
@@ -26,9 +27,19 @@ export async function proxy(request: NextRequest) {
     },
   );
 
-  const { data } = await supabase.auth.getClaims();
-  if (!data?.claims) return NextResponse.redirect(new URL("/entrar", request.url));
-  return respuesta;
+  const { data, error } = await supabase.auth.getClaims();
+  // Si Supabase no respondió no se sabe si la sesión terminó: sigue al panel, y si
+  // la falla continúa el dueño ve la página de error, sin perder su sesión.
+  if (data?.claims || isAuthRetryableFetchError(error)) return respuesta;
+
+  // Las acciones del panel (POST) sí siguen: en /entrar no existen, y fallarían sin explicar
+  // por qué. Cada una responde qué pasó, y sin sesión la base de datos no deja tocar nada.
+  if (request.method === "POST") return respuesta;
+
+  const aEntrar = NextResponse.redirect(new URL("/entrar", request.url));
+  // Con las cookies que cambió Supabase: si la sesión terminó, aquí se borra.
+  for (const cookie of respuesta.cookies.getAll()) aEntrar.cookies.set(cookie);
+  return aEntrar;
 }
 
 export const config = { matcher: "/panel/:path*" };

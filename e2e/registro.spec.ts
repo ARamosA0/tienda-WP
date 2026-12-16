@@ -85,14 +85,14 @@ test("si se corta la conexión al registrarse, la página de error está en espa
   page,
 }) => {
   await page.goto("/registro");
-  await page.route("**/registro", (ruta) => ruta.abort());
+  await page.route("**/auth/v1/signup", (ruta) => ruta.abort());
   await page.getByLabel("Correo").fill(correoNuevo());
   await page.getByLabel("Contraseña").fill(CLAVE);
   await page.getByRole("button", { name: "Crear cuenta" }).click();
 
   await expect(page.getByRole("heading", { name: "Algo salió mal" })).toBeVisible();
 
-  await page.unroute("**/registro");
+  await page.unroute("**/auth/v1/signup");
   await page.getByRole("button", { name: "Intentar de nuevo" }).click();
   await expect(page.getByRole("button", { name: "Crear cuenta" })).toBeVisible();
 });
@@ -321,4 +321,119 @@ test("con su sesión, un dueño no puede leer ni crear la tienda de otro dueño"
   if (errorTienda) throw errorTienda;
   const { data: visibles } = await comoDueno.from("tiendas").select("slug, whatsapp");
   expect(visibles).toEqual([]);
+});
+
+test("si hay un error al crear la tienda, el link y el WhatsApp escritos siguen ahí", async ({ page }) => {
+  await registrarDueno(page);
+
+  await enviarTienda(page, "tienda-demo", "911 222 333");
+
+  await expect(page.getByText("Ese link ya está en uso.")).toBeVisible();
+  await expect(page.getByLabel("Link de tu tienda")).toHaveValue("tienda-demo");
+  await expect(page.getByLabel("WhatsApp")).toHaveValue("911 222 333");
+});
+
+for (const { ruta, boton, mensaje } of [
+  { ruta: "/registro", boton: "Crear cuenta", mensaje: "Ya existe una cuenta con ese correo." },
+  { ruta: "/entrar", boton: "Entrar", mensaje: "Correo o contraseña incorrectos." },
+]) {
+  test(`si hay un error en ${ruta}, el correo escrito sigue ahí y la contraseña no`, async ({ page }) => {
+    const cuenta = await crearCuenta();
+    await page.goto(ruta);
+    await page.getByLabel("Correo").fill(cuenta.email!);
+    await page.getByLabel("Contraseña").fill("otra-clave-456");
+    await page.getByRole("button", { name: boton }).click();
+
+    await expect(page.getByText(mensaje)).toBeVisible();
+    await expect(page.getByLabel("Correo")).toHaveValue(cuenta.email!);
+    await expect(page.getByLabel("Contraseña")).toHaveValue("");
+  });
+}
+
+test("'Salir' en una pestaña cuya sesión ya se cerró en otra lleva a 'Entrar'", async ({ page }) => {
+  await registrarDueno(page);
+  const otraPestana = await page.context().newPage();
+  await otraPestana.goto("/panel");
+  await otraPestana.getByRole("button", { name: "Salir" }).click();
+  await expect(otraPestana).toHaveURL("/entrar");
+
+  await page.getByRole("button", { name: "Salir" }).click();
+
+  await expect(page).toHaveURL("/entrar");
+  await expect(page.getByRole("heading", { name: "Entra a tu panel" })).toBeVisible();
+});
+
+test("si la sesión terminó, 'Crear tienda' lo avisa y al entrar otra vez se puede terminar", async ({ page }) => {
+  const cuenta = await crearCuenta();
+  const entrar = async (pestana: Page) => {
+    await pestana.goto("/entrar");
+    await pestana.getByLabel("Correo").fill(cuenta.email!);
+    await pestana.getByLabel("Contraseña").fill(CLAVE);
+    await pestana.getByRole("button", { name: "Entrar" }).click();
+    await expect(pestana).toHaveURL("/panel");
+  };
+  await entrar(page);
+  await page.context().clearCookies();
+  const link = linkNuevo();
+
+  await enviarTienda(page, link, whatsappNuevo());
+
+  await expect(
+    page.getByText("Tu sesión terminó. Entra otra vez en otra pestaña y vuelve a intentarlo aquí."),
+  ).toBeVisible();
+  await expect(page.getByLabel("Link de tu tienda")).toHaveValue(link);
+
+  await entrar(await page.context().newPage());
+  await page.getByRole("button", { name: "Crear tienda" }).click();
+  await expect(page).toHaveURL(`/${link}`);
+});
+
+// Supabase limita los intentos por dirección IP. Si salieran de nuestro servidor,
+// todos los dueños compartirían el mismo límite.
+for (const { ruta, boton, pedido } of [
+  { ruta: "/registro", boton: "Crear cuenta", pedido: "/auth/v1/signup" },
+  { ruta: "/entrar", boton: "Entrar", pedido: "/auth/v1/token" },
+]) {
+  test(`${ruta} se envía del navegador directo a Supabase`, async ({ page }) => {
+    const correo = ruta === "/entrar" ? (await crearCuenta()).email! : correoNuevo();
+    const pedidos: string[] = [];
+    page.on("request", (p) => pedidos.push(p.url().split("?")[0]));
+    await page.goto(ruta);
+    await page.getByLabel("Correo").fill(correo);
+    await page.getByLabel("Contraseña").fill(CLAVE);
+    await page.getByRole("button", { name: boton }).click();
+
+    await expect(page).toHaveURL("/panel");
+    expect(pedidos).toContain(`${process.env.NEXT_PUBLIC_SUPABASE_URL}${pedido}`);
+  });
+}
+
+test("al salir y entrar con otra cuenta se ve la tienda de esa cuenta, también al volver atrás", async ({ page }) => {
+  const entrarCon = async (link: string) => {
+    const cuenta = await crearCuenta();
+    const { error } = await admin
+      .from("tiendas")
+      .insert({ slug: link, whatsapp: `+51${whatsappNuevo()}`, dueno_id: cuenta.id });
+    if (error) throw error;
+    await page.getByLabel("Correo").fill(cuenta.email!);
+    await page.getByLabel("Contraseña").fill(CLAVE);
+    await page.getByRole("button", { name: "Entrar" }).click();
+    await expect(page).toHaveURL("/panel");
+    await expect(page.getByRole("link", { name: link })).toBeVisible();
+  };
+  const [primera, segunda] = [linkNuevo(), linkNuevo()];
+  await page.goto("/entrar");
+  await entrarCon(primera);
+  await page.getByRole("button", { name: "Salir" }).click();
+  await expect(page).toHaveURL("/entrar");
+
+  await entrarCon(segunda);
+  await expect(page.getByRole("link", { name: primera })).toBeHidden();
+
+  // Hasta el panel que vio la primera cuenta.
+  for (let i = 0; i < 3; i++) {
+    await page.goBack();
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByRole("link", { name: primera })).toBeHidden();
+  }
 });

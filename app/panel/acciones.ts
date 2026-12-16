@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { MENSAJE_PRECIO, precioEnCentimos } from "@/lib/precio";
 import { MENSAJE_NOMBRE } from "@/lib/producto";
 import { clienteSupabase } from "@/lib/supabase/server";
+import { MENSAJE_NOMBRE_VARIANTE, sinVacias, type OpcionEscrita, type VarianteEscrita } from "@/lib/variantes";
 
 // Restricciones de la base de datos (supabase/migrations) y el mensaje que ve el dueño.
 const mensajes: Record<string, string> = {
@@ -17,6 +18,14 @@ const mensajes: Record<string, string> = {
   tiendas_dueno_id_key: "Ya tienes una tienda. Recarga la página para verla.",
   productos_nombre_no_vacio: MENSAJE_NOMBRE,
   productos_precio_positivo: MENSAJE_PRECIO,
+  variantes_nombre_no_vacio: MENSAJE_NOMBRE_VARIANTE,
+  variantes_nombre_unico: "Hay dos variantes o subvariantes con el mismo nombre en el mismo nivel.",
+  variantes_precio_positivo: MENSAJE_PRECIO,
+  variantes_ya_no_existe: "Una variante ya no existe. Recarga la página para ver tu lista.",
+  categorias_nombre_no_vacio: "Escribe el nombre de la categoría.",
+  categorias_nombre_unico: "Ya tienes una categoría con ese nombre.",
+  // Se quitó en otra pestaña mientras el diálogo del producto estaba abierto.
+  productos_categorias_categoria_de_la_tienda: "Una categoría ya no existe. Recarga la página para ver tu lista.",
 };
 
 // Devuelve el mensaje de la restricción que falló. Si es otro error, lo lanza.
@@ -27,38 +36,210 @@ function mensajeDe(error: Error) {
   return mensajes[restriccion];
 }
 
-// Devuelve el mensaje de error que ve el dueño, o lo lleva a su catálogo.
-export async function crearTienda(_error: string | null, formulario: FormData) {
+// Lleva al dueño a su catálogo, o devuelve el mensaje de error que ve y lo que
+// escribió: React vacía el formulario al terminar.
+export async function crearTienda(_estado: unknown, formulario: FormData) {
   const slug = String(formulario.get("slug"));
+  const whatsapp = String(formulario.get("whatsapp"));
   const supabase = await clienteSupabase();
   const { error } = await supabase.from("tiendas").insert({
     slug,
     // Solo los dígitos: se suele escribir con espacios o guiones ("987 654 321").
-    whatsapp: `+51${String(formulario.get("whatsapp")).replace(/\D/g, "")}`,
+    whatsapp: `+51${whatsapp.replace(/\D/g, "")}`,
   });
-  if (error) return mensajeDe(error);
+  if (error) {
+    // Sin sesión, Postgres responde que no hay permiso (42501).
+    const mensaje =
+      error.code === "42501"
+        ? "Tu sesión terminó. Entra otra vez en otra pestaña y vuelve a intentarlo aquí."
+        : mensajeDe(error);
+    return { mensaje, slug, whatsapp };
+  }
   // Sin esto, el botón Atrás vuelve a mostrar el formulario que guardó el navegador.
   revalidatePath("/panel");
   // encodeURIComponent: un link como "/otro-sitio.com" no debe sacar al dueño de la plataforma.
   redirect(`/${encodeURIComponent(slug)}`);
 }
 
+// Lo que escribe el dueño. Al editar llegan solo los campos que cambió: los demás
+// quedan undefined, y Supabase no los toca.
+function datosDelProducto(formulario: FormData) {
+  const texto = (campo: string) => formulario.get(campo)?.toString();
+  const precio = texto("precio");
+  return {
+    nombre: texto("nombre")?.trim(),
+    descripcion: texto("descripcion"),
+    precio_centimos: precio === undefined ? undefined : precioEnCentimos(precio),
+  };
+}
+
+// Sin precio, cuesta lo de arriba (null).
+const datosDeOpcion = ({ id, nombre, precio, descripcion }: OpcionEscrita) => ({
+  id,
+  nombre: nombre.trim(),
+  descripcion,
+  precio_centimos: precio.trim() ? precioEnCentimos(precio) : null,
+});
+
+// Las variantes como quedaron en el editor, sin las filas vacías, como las guarda la base.
+// null si no llegaron: al editar no llegan si no cambiaron.
+function variantesDe(formulario: FormData) {
+  const texto = formulario.get("variantes");
+  if (texto === null) return null;
+  const variantes: VarianteEscrita[] = JSON.parse(String(texto));
+  return sinVacias(variantes).map((variante) => ({
+    ...datosDeOpcion(variante),
+    subvariantes: variante.subvariantes.map(datosDeOpcion),
+  }));
+}
+
+// Las categorías marcadas. Va también un valor vacío, para que lleguen al desmarcar todas.
+const categoriasDe = (formulario: FormData) => formulario.getAll("categorias").filter(Boolean).map(Number);
+
 // Devuelve el mensaje de error que ve el dueño, o null si guardó el producto.
 // La foto ya está subida: llega su ruta en el espacio de fotos.
 export async function agregarProducto(formulario: FormData) {
   const supabase = await clienteSupabase();
-  const { error } = await supabase.from("productos").insert({
-    tienda_id: Number(formulario.get("tienda_id")),
-    nombre: String(formulario.get("nombre")).trim(),
-    descripcion: String(formulario.get("descripcion")),
-    precio_centimos: precioEnCentimos(String(formulario.get("precio"))),
+  // Si un intento anterior falló, pudo guardarse sin que llegara la respuesta. Las fotos de
+  // esos intentos dicen cuál es el producto, y se edita: el dueño pudo corregir algo, o elegir otra foto.
+  const fotosIntentadas = formulario.getAll("foto_intentada");
+  if (fotosIntentadas.length) {
+    const { data: guardado, error } = await supabase
+      .from("productos")
+      .select("id")
+      .in("foto", fotosIntentadas)
+      .maybeSingle();
+    if (error) throw error;
+    if (guardado) return editar(guardado.id, formulario, null);
+  }
+
+  // El producto y sus variantes juntos (agregar_producto en supabase/migrations): si algo
+  // falla, no se guarda nada, y el producto no queda en el catálogo sin sus variantes.
+  const { error } = await supabase.rpc("agregar_producto", {
+    en_tienda: Number(formulario.get("tienda_id")),
+    ...datosDelProducto(formulario),
     foto: String(formulario.get("foto")),
+    variantes: variantesDe(formulario) ?? [],
+    categorias: categoriasDe(formulario),
   });
-  // Si la foto ya es de un producto, es este mismo: se guardó en un intento anterior
-  // y la respuesta no llegó.
-  const yaSeGuardo = error?.message.includes('"productos_foto_key"');
-  if (error && !yaSeGuardo) return mensajeDe(error);
+  if (error) return mensajeDe(error);
   // Vuelve a leer el panel para que la lista muestre el producto nuevo.
   refresh();
   return null;
+}
+
+// Devuelve el mensaje de error que ve el dueño, o null si guardó los cambios.
+export async function editarProducto(id: number, formulario: FormData) {
+  return editar(id, formulario, JSON.parse(String(formulario.get("quitadas") ?? "[]")));
+}
+
+// quitadas: las variantes que el dueño quitó en el diálogo. Es null en el reintento de agregar,
+// y entonces se quitan las que no están en la lista: el intento anterior pudo guardar alguna.
+async function editar(id: number, formulario: FormData, quitadas: number[] | null) {
+  const supabase = await clienteSupabase();
+  // Si el dueño no eligió otra foto, no llega ninguna y queda la que tenía.
+  const foto = formulario.get("foto") ?? undefined;
+  const { data: anterior, error: errorAlLeer } = await supabase
+    .from("productos")
+    .select("foto")
+    .eq("id", id)
+    .maybeSingle();
+  if (errorAlLeer) throw errorAlLeer;
+  const yaNoExiste = "Este producto ya no existe. Recarga la página para ver tu lista.";
+  if (!anterior) return yaNoExiste;
+
+  // Todo junto, en una transacción (editar_producto en supabase/migrations): si algo no se puede
+  // guardar, el producto, sus variantes y sus categorías quedan como estaban. Al editar llegan
+  // solo los campos, las variantes y las categorías que cambiaron. La regla de acceso solo deja
+  // cambiar los productos de la tienda del dueño.
+  const { data: editado, error } = await supabase.rpc("editar_producto", {
+    en_producto: id,
+    datos: { ...datosDelProducto(formulario), foto },
+    variantes: variantesDe(formulario),
+    quitadas,
+    categorias: formulario.has("categorias") ? categoriasDe(formulario) : null,
+  });
+  if (error) return mensajeDe(error);
+  // Se mira también al guardar: se pudo quitar en otra pestaña en ese mismo momento.
+  if (!editado) return yaNoExiste;
+
+  // Se borra después de guardar: si falla, sobra un archivo, pero el producto no queda sin foto.
+  if (foto && foto !== anterior.foto) {
+    const { error: errorAlBorrar } = await supabase.storage.from("fotos").remove([anterior.foto]);
+    if (errorAlBorrar) console.error(errorAlBorrar);
+  }
+  refresh();
+  return null;
+}
+
+// Devuelve el mensaje de error que ve el dueño y lo que escribió (React vacía el formulario
+// al terminar), o null si la guardó.
+export async function agregarCategoria(_estado: unknown, formulario: FormData) {
+  const nombre = String(formulario.get("nombre"));
+  const supabase = await clienteSupabase();
+  // La regla de acceso solo deja agregar categorías a la tienda del dueño.
+  const { error } = await supabase
+    .from("categorias")
+    .insert({ tienda_id: Number(formulario.get("tienda_id")), nombre: nombre.trim() });
+  if (error) return { mensaje: mensajeDe(error), nombre };
+  refresh();
+  return null;
+}
+
+// Devuelve el mensaje de error que ve el dueño y lo que escribió, o null si la renombró.
+export async function renombrarCategoria(id: number, formulario: FormData) {
+  const nombre = String(formulario.get("nombre"));
+  const supabase = await clienteSupabase();
+  // La regla de acceso solo deja renombrar las categorías de la tienda del dueño.
+  const { error } = await supabase.from("categorias").update({ nombre: nombre.trim() }).eq("id", id);
+  if (error) return { mensaje: mensajeDe(error), nombre };
+  refresh();
+  return null;
+}
+
+export async function quitarCategoria(id: number) {
+  const supabase = await clienteSupabase();
+  // La regla de acceso solo deja quitar las categorías de la tienda del dueño. Sus productos
+  // siguen: se borran solo las uniones.
+  const { error } = await supabase.from("categorias").delete().eq("id", id);
+  if (error) throw error;
+  refresh();
+}
+
+export async function quitarProducto(id: number) {
+  const supabase = await clienteSupabase();
+  // La regla de acceso solo deja borrar los productos de la tienda del dueño.
+  const { data: quitado, error } = await supabase
+    .from("productos")
+    .delete()
+    .eq("id", id)
+    .select("foto")
+    .maybeSingle();
+  if (error) throw error;
+
+  // Se borra después del producto: si falla, sobra un archivo, pero el catálogo no
+  // muestra un producto sin foto. No llega ninguno si ya se quitó en otra pestaña.
+  if (quitado) {
+    const { error: errorAlBorrar } = await supabase.storage.from("fotos").remove([quitado.foto]);
+    if (errorAlBorrar) console.error(errorAlBorrar);
+  }
+  refresh();
+}
+
+// Recibe cómo tiene que quedar, no "lo contrario": una pestaña vieja no debe invertirlo.
+export async function cambiarActivo(id: number, activo: boolean) {
+  const supabase = await clienteSupabase();
+  // La regla de acceso solo deja cambiar los productos de la tienda del dueño.
+  const { error } = await supabase.from("productos").update({ activo }).eq("id", id);
+  if (error) throw error;
+  refresh();
+}
+
+// Para después de un intento que falló: pudo guardarse sin que llegara la respuesta.
+// No es router.refresh() porque, sin conexión, cambia el panel por la página de error del navegador.
+export async function recargar() {
+  const supabase = await clienteSupabase();
+  const { data } = await supabase.auth.getClaims();
+  // Sin sesión, la página no puede leer la tienda y mostraría "Algo salió mal".
+  if (data) refresh();
 }

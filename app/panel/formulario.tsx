@@ -9,7 +9,13 @@ export function FormularioTienda() {
 
   return (
     <form action={accion} className="mt-8 flex flex-col gap-5">
-      <Campo etiqueta="Link de tu tienda" name="slug" required placeholder="mi-tienda" />
+      <Campo
+        etiqueta="Link de tu tienda"
+        name="slug"
+        required
+        placeholder="mi-tienda"
+        defaultValue={error?.slug}
+      />
       <Campo
         etiqueta="WhatsApp"
         prefijo="+51"
@@ -18,10 +24,11 @@ export function FormularioTienda() {
         inputMode="numeric"
         required
         autoComplete="tel-national"
+        defaultValue={error?.whatsapp}
       />
       {error && (
         <p role="alert" className="text-sm text-red-700">
-          {error}
+          {error.mensaje}
         </p>
       )}
       <button className="mt-2 h-12 rounded-lg bg-ink font-semibold text-white hover:bg-ink/90">

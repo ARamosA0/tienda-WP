@@ -1,5 +1,8 @@
 -- Datos de ejemplo para desarrollo y pruebas. Se puede ejecutar varias veces.
-delete from public.tiendas where slug in ('tienda-demo', 'otra-tienda', 'tienda-sin-whatsapp');
+-- Las tiendas de ejemplo no tienen dueño. Si un dueño ya usa uno de esos links, su
+-- tienda no se borra, y la carga se detiene con un error.
+delete from public.tiendas
+  where slug in ('tienda-demo', 'otra-tienda', 'tienda-sin-whatsapp') and dueno_id is null;
 
 with tienda as (
   insert into public.tiendas (slug, whatsapp) values ('tienda-demo', '+51987654321') returning id
