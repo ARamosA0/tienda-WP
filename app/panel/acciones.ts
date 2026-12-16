@@ -77,26 +77,30 @@ const datosDeOpcion = ({ id, nombre, precio, descripcion }: OpcionEscrita) => ({
   precio_centimos: precio.trim() ? precioEnCentimos(precio) : null,
 });
 
-// Guarda las variantes como quedaron en el editor, todas juntas (guardar_variantes en
-// supabase/migrations). Al editar no llegan si no cambiaron, y se borran solo las quitadas;
-// al agregar (quitadas null), las que no están en la lista. Devuelve el mensaje de error, o null.
+// Las variantes como quedaron en el editor, sin las filas vacías, como las guarda la base.
+// null si no llegaron: al editar no llegan si no cambiaron.
+function variantesDe(formulario: FormData) {
+  const texto = formulario.get("variantes");
+  if (texto === null) return null;
+  const variantes: VarianteEscrita[] = JSON.parse(String(texto));
+  return sinVacias(variantes).map((variante) => ({
+    ...datosDeOpcion(variante),
+    subvariantes: variante.subvariantes.map(datosDeOpcion),
+  }));
+}
+
+// Guarda las variantes todas juntas (guardar_variantes en supabase/migrations). Al editar se
+// borran solo las quitadas; en el reintento de agregar (quitadas null), las que no están en la
+// lista. Devuelve el mensaje de error, o null.
 async function guardarVariantes(
   supabase: Awaited<ReturnType<typeof clienteSupabase>>,
   productoId: number,
   formulario: FormData,
   quitadas: number[] | null,
 ) {
-  const texto = formulario.get("variantes");
-  if (texto === null) return null;
-  const variantes: VarianteEscrita[] = JSON.parse(String(texto));
-  const { error } = await supabase.rpc("guardar_variantes", {
-    en_producto: productoId,
-    quitadas,
-    variantes: sinVacias(variantes).map((variante) => ({
-      ...datosDeOpcion(variante),
-      subvariantes: variante.subvariantes.map(datosDeOpcion),
-    })),
-  });
+  const variantes = variantesDe(formulario);
+  if (!variantes) return null;
+  const { error } = await supabase.rpc("guardar_variantes", { en_producto: productoId, quitadas, variantes });
   return error && mensajeDe(error);
 }
 
@@ -117,19 +121,15 @@ export async function agregarProducto(formulario: FormData) {
     if (guardado) return editar(guardado.id, formulario, null);
   }
 
-  const { data: producto, error } = await supabase
-    .from("productos")
-    .insert({
-      tienda_id: Number(formulario.get("tienda_id")),
-      ...datosDelProducto(formulario),
-      foto: String(formulario.get("foto")),
-    })
-    .select("id")
-    .single();
+  // El producto y sus variantes juntos (agregar_producto en supabase/migrations): si algo
+  // falla, no se guarda nada, y el producto no queda en el catálogo sin sus variantes.
+  const { error } = await supabase.rpc("agregar_producto", {
+    en_tienda: Number(formulario.get("tienda_id")),
+    ...datosDelProducto(formulario),
+    foto: String(formulario.get("foto")),
+    variantes: variantesDe(formulario) ?? [],
+  });
   if (error) return mensajeDe(error);
-
-  const errorVariantes = await guardarVariantes(supabase, producto.id, formulario, null);
-  if (errorVariantes) return errorVariantes;
   // Vuelve a leer el panel para que la lista muestre el producto nuevo.
   refresh();
   return null;

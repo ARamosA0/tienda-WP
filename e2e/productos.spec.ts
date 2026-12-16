@@ -2465,3 +2465,33 @@ test("si se perdió la respuesta al agregar, al intentar de nuevo no quedan las 
   const { data: quedan } = await admin.from("variantes").select("nombre").eq("producto_id", producto!.id).order("id");
   expect(quedan?.map(({ nombre }) => nombre)).toEqual(["Rojo", "Small"]);
 });
+
+test("con su sesión, si una variante no se puede guardar al agregar un producto, el producto tampoco se guarda", async () => {
+  const { comoDueno, suTienda } = await dosDuenos();
+  const { error } = await comoDueno.rpc("agregar_producto", {
+    en_tienda: suTienda,
+    nombre: "Polo",
+    descripcion: "",
+    precio_centimos: 3500,
+    foto: "/demo/producto.svg",
+    variantes: [{ nombre: "Rojo", precio_centimos: 0, descripcion: "", subvariantes: [] }],
+  });
+
+  expect(error?.message).toContain("variantes_precio_positivo");
+  expect(await cuantosProductos(suTienda)).toBe(0);
+});
+
+test("con su sesión, un dueño no puede agregar un producto con variantes a la tienda de otro dueño, tampoco con agregar_producto", async () => {
+  const { comoDueno, otraTienda } = await dosDuenos();
+  const { error } = await comoDueno.rpc("agregar_producto", {
+    en_tienda: otraTienda,
+    nombre: "Polo",
+    descripcion: "",
+    precio_centimos: 3500,
+    foto: "/demo/producto.svg",
+    variantes: [{ nombre: "Rojo", precio_centimos: null, descripcion: "", subvariantes: [] }],
+  });
+
+  expect(error).not.toBeNull();
+  expect(await cuantosProductos(otraTienda)).toBe(0);
+});
