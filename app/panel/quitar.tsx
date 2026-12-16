@@ -2,26 +2,39 @@
 
 import { useId, useRef, useState, useTransition } from "react";
 import { sesionTerminada } from "@/lib/supabase/navegador";
-import { quitarProducto, recargar } from "./acciones";
+import { recargar } from "./acciones";
 
-// Botón "Quitar" de una fila. Antes de borrar, pide confirmar en un diálogo.
-export function QuitarProducto({ id, nombre }: { id: number; nombre: string }) {
+// Botón "Quitar" de un producto o una categoría. Antes de borrar, pide confirmar en un diálogo.
+// elemento: "el producto", "la categoría". action: la acción del servidor que lo borra.
+export function Quitar({
+  id,
+  nombre,
+  elemento,
+  aviso,
+  action,
+}: {
+  id: number;
+  nombre: string;
+  elemento: string;
+  aviso: string;
+  action: (id: number) => Promise<void>;
+}) {
   const idTitulo = useId();
   const dialogo = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [quitando, startTransition] = useTransition();
 
-  // Al quitarlo, la tabla se recarga sin esta fila, y el diálogo se va con ella.
+  // Al quitarlo, la página se recarga sin su fila, y el diálogo se va con ella.
   function quitar() {
     startTransition(async () => {
       try {
-        await quitarProducto(id);
+        await action(id);
       } catch (error) {
         console.error(error);
         setError(
           (await sesionTerminada())
             ? "Tu sesión terminó. Entra otra vez en otra pestaña y vuelve a intentarlo aquí."
-            : "No pudimos quitar el producto. Revisa tu conexión e intenta de nuevo.",
+            : `No pudimos quitar ${elemento}. Revisa tu conexión e intenta de nuevo.`,
         );
       }
     });
@@ -51,7 +64,7 @@ export function QuitarProducto({ id, nombre }: { id: number; nombre: string }) {
         <h2 id={idTitulo} className="text-lg font-semibold wrap-anywhere">
           ¿Quitar {nombre}?
         </h2>
-        <p className="mt-2 text-muted">Se borra de tu tienda y de tu catálogo, y no se puede deshacer.</p>
+        <p className="mt-2 text-muted">{aviso}</p>
         {error && (
           <p role="alert" className="mt-4 text-sm text-red-700">
             {error}

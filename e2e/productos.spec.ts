@@ -1,16 +1,18 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
-import { admin, borrarCuentasCreadas, CLAVE, crearCuenta, linkNuevo, whatsappNuevo } from "./ayudantes";
-
-// Una foto PNG de 1 × 1 píxel.
-const FOTO_PNG = {
-  name: "polo.png",
-  mimeType: "image/png",
-  buffer: Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-    "base64",
-  ),
-};
+import {
+  admin,
+  borrarCuentasCreadas,
+  CLAVE,
+  crearCuenta,
+  cuantosProductos,
+  dosDuenos,
+  entrarComoDuenoConTienda,
+  FOTO_PNG,
+  linkNuevo,
+  perderRespuesta,
+  whatsappNuevo,
+} from "./ayudantes";
 
 // Otra foto, de 2 × 2 píxeles: por el tamaño se sabe cuál de las dos se ve.
 const FOTO_NUEVA = {
@@ -21,24 +23,6 @@ const FOTO_NUEVA = {
     "base64",
   ),
 };
-
-// Crea un dueño con su tienda y lo deja en su panel. Devuelve la tienda.
-async function entrarComoDuenoConTienda(page: Page) {
-  const cuenta = await crearCuenta();
-  const { data: tienda, error } = await admin
-    .from("tiendas")
-    .insert({ slug: linkNuevo(), whatsapp: `+51${whatsappNuevo()}`, dueno_id: cuenta.id })
-    .select("id, slug")
-    .single();
-  if (error) throw error;
-
-  await page.goto("/entrar");
-  await page.getByLabel("Correo").fill(cuenta.email!);
-  await page.getByLabel("Contraseña").fill(CLAVE);
-  await page.getByRole("button", { name: "Entrar" }).click();
-  await expect(page).toHaveURL("/panel");
-  return tienda as { id: number; slug: string };
-}
 
 // Abre el diálogo, lo llena y guarda. Cada prueba cambia solo el dato que le interesa.
 async function enviarProducto(
@@ -52,16 +36,6 @@ async function enviarProducto(
   await dialogo.getByLabel("Precio").fill(precio);
   await dialogo.getByRole("button", { name: "Guardar" }).click();
   return dialogo;
-}
-
-// Cuenta con la clave secreta, sin pasar por la app.
-async function cuantosProductos(tiendaId: number) {
-  const { count, error } = await admin
-    .from("productos")
-    .select("*", { count: "exact", head: true })
-    .eq("tienda_id", tiendaId);
-  if (error) throw error;
-  return count;
 }
 
 async function cuantasFotos(tiendaId: number) {
@@ -605,37 +579,6 @@ test("una foto de más de 5 MB muestra que debe pesar hasta 5 MB, y el producto 
   await expect(dialogo.getByText("La foto debe pesar hasta 5 MB.")).toBeVisible();
   expect(await cuantosProductos(tienda.id)).toBe(0);
 });
-
-// Dos dueños con su tienda, y un cliente de Supabase con la sesión del primero:
-// así se prueban las reglas de acceso sin pasar por la app.
-async function dosDuenos() {
-  const [dueno, otroDueno] = [await crearCuenta(), await crearCuenta()];
-  const { data: tiendas, error } = await admin
-    .from("tiendas")
-    .insert(
-      [dueno, otroDueno].map((cuenta) => ({
-        slug: linkNuevo(),
-        whatsapp: `+51${whatsappNuevo()}`,
-        dueno_id: cuenta.id,
-      })),
-    )
-    .select("id, dueno_id");
-  if (error) throw error;
-
-  const comoDueno = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
-    { auth: { persistSession: false } },
-  );
-  const { error: errorAlEntrar } = await comoDueno.auth.signInWithPassword({
-    email: dueno.email!,
-    password: CLAVE,
-  });
-  if (errorAlEntrar) throw errorAlEntrar;
-
-  const idDe = (cuentaId: string): number => tiendas.find((t) => t.dueno_id === cuentaId)!.id;
-  return { comoDueno, suTienda: idDe(dueno.id), otraTienda: idDe(otroDueno.id) };
-}
 
 test("con su sesión, un dueño no puede agregar un producto a la tienda de otro dueño", async () => {
   const { comoDueno, suTienda, otraTienda } = await dosDuenos();
@@ -1606,17 +1549,6 @@ test("con su sesión, un dueño no puede desactivar un producto de otra tienda",
   expect((await desactivarEn(suTienda)).data).toEqual([{ activo: false }]);
 });
 
-// El servidor recibe el siguiente pedido y lo cumple, pero su respuesta no llega.
-const perderRespuesta = (page: Page) =>
-  page.route(
-    "**/panel",
-    async (ruta) => {
-      await ruta.fetch();
-      await ruta.abort();
-    },
-    { times: 1 },
-  );
-
 test("si el producto se guardó pero la respuesta no llegó, al cerrar se ve en la tabla y el siguiente se agrega aparte", async ({
   page,
 }) => {
@@ -2494,4 +2426,106 @@ test("con su sesión, un dueño no puede agregar un producto con variantes a la 
 
   expect(error).not.toBeNull();
   expect(await cuantosProductos(otraTienda)).toBe(0);
+});
+
+test("con su sesión, un dueño no puede mover sus variantes ni cambiar la tienda de sus categorías, y sin sesión no se leen variantes ni categorías", async () => {
+  const { comoDueno, suTienda } = await dosDuenos();
+  const { data: productos, error } = await admin
+    .from("productos")
+    .insert(
+      ["Polo", "Gorra"].map((nombre) => ({
+        tienda_id: suTienda,
+        nombre,
+        descripcion: "",
+        precio_centimos: 3500,
+        foto: "/demo/producto.svg",
+      })),
+    )
+    .select("id, nombre");
+  if (error) throw error;
+  const idDe = (nombre: string) => productos.find((producto) => producto.nombre === nombre)!.id;
+  const { data: rojo, error: errorRojo } = await admin
+    .from("variantes")
+    .insert({ producto_id: idDe("Polo"), nombre: "Rojo", orden: 0 })
+    .select("id")
+    .single();
+  if (errorRojo) throw errorRojo;
+  const { error: errorS } = await admin
+    .from("variantes")
+    .insert({ producto_id: idDe("Polo"), variante_id: rojo.id, nombre: "S", orden: 0 });
+  if (errorS) throw errorS;
+  const { data: categoria, error: errorCategoria } = await admin
+    .from("categorias")
+    .insert({ tienda_id: suTienda, nombre: "Polos" })
+    .select("id")
+    .single();
+  if (errorCategoria) throw errorCategoria;
+  const union = { producto_id: idDe("Polo"), categoria_id: categoria.id, tienda_id: suTienda };
+  const { error: errorUnion } = await admin.from("productos_categorias").insert(union);
+  if (errorUnion) throw errorUnion;
+
+  // La app no cambia estas columnas: mover Rojo a Gorra dejaría su subvariante S en Polo.
+  expect((await comoDueno.from("variantes").update({ producto_id: idDe("Gorra") }).eq("id", rojo.id)).error).not.toBeNull();
+  expect((await comoDueno.from("variantes").update({ variante_id: null }).eq("nombre", "S")).error).not.toBeNull();
+  // Aunque sea su misma tienda, la tienda de una categoría o de una unión no se cambia.
+  expect((await comoDueno.from("categorias").update({ tienda_id: suTienda }).eq("id", categoria.id)).error).not.toBeNull();
+  expect(
+    (await comoDueno.from("productos_categorias").update({ tienda_id: suTienda }).eq("categoria_id", categoria.id)).error,
+  ).not.toBeNull();
+  // Sin sesión, el catálogo las lee por la función catalogo, no por las tablas.
+  const sinSesion = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
+    auth: { persistSession: false },
+  });
+  for (const [tabla, columna] of [["variantes", "id"], ["categorias", "id"], ["productos_categorias", "producto_id"]]) {
+    expect((await sinSesion.from(tabla).select(columna)).error).not.toBeNull();
+  }
+
+  const { data: variantes } = await admin
+    .from("variantes")
+    .select("nombre, producto_id, variante_id")
+    .in("producto_id", [idDe("Polo"), idDe("Gorra")])
+    .order("id");
+  expect(variantes).toEqual([
+    { nombre: "Rojo", producto_id: idDe("Polo"), variante_id: null },
+    { nombre: "S", producto_id: idDe("Polo"), variante_id: rojo.id },
+  ]);
+});
+
+test("con su sesión, un dueño no puede editar un producto de otra tienda, sus variantes ni sus categorías, con editar_producto", async () => {
+  const { comoDueno, otraTienda } = await dosDuenos();
+  const { data: producto, error } = await admin
+    .from("productos")
+    .insert({ tienda_id: otraTienda, nombre: "Polo", descripcion: "", precio_centimos: 3500, foto: "/demo/producto.svg" })
+    .select("id")
+    .single();
+  if (error) throw error;
+  const { error: errorVariante } = await admin.from("variantes").insert({ producto_id: producto.id, nombre: "Rojo", orden: 0 });
+  if (errorVariante) throw errorVariante;
+  const { data: categoria, error: errorCategoria } = await admin
+    .from("categorias")
+    .insert({ tienda_id: otraTienda, nombre: "Polos" })
+    .select("id")
+    .single();
+  if (errorCategoria) throw errorCategoria;
+  const { error: errorUnion } = await admin
+    .from("productos_categorias")
+    .insert({ producto_id: producto.id, categoria_id: categoria.id, tienda_id: otraTienda });
+  if (errorUnion) throw errorUnion;
+
+  // Para este dueño, el producto de otra tienda no existe. Las listas vacías quitarían todo.
+  const { data: editado } = await comoDueno.rpc("editar_producto", {
+    en_producto: producto.id,
+    datos: { nombre: "Cambiado", precio_centimos: 100 },
+    variantes: [],
+    quitadas: null,
+    categorias: [],
+  });
+  expect(editado).toBeFalsy();
+
+  const { data: queda } = await admin
+    .from("productos")
+    .select("nombre, precio_centimos, variantes(nombre), categorias(nombre)")
+    .eq("id", producto.id)
+    .single();
+  expect(queda).toEqual({ nombre: "Polo", precio_centimos: 3500, variantes: [{ nombre: "Rojo" }], categorias: [{ nombre: "Polos" }] });
 });

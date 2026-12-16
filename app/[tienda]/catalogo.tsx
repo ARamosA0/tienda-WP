@@ -10,6 +10,7 @@ export type Producto = {
   descripcion: string;
   precio_centimos: number;
   foto: string;
+  categoria_ids: number[];
   // Las subvariantes tienen el id de su variante en variante_id.
   variantes: Variante[];
 };
@@ -49,18 +50,52 @@ export function opcionesDe(producto: Producto): Opcion[] {
 export const claveDe = (producto: Producto, varianteId?: number) =>
   varianteId ? `v${varianteId}` : `p${producto.id}`;
 
+export type Categoria = { id: number; nombre: string };
+
+// categorias: las que tienen productos activos, en orden alfabético.
 export function Catalogo({
   productos,
+  categorias,
   onAgregar,
 }: {
   productos: Producto[];
+  categorias: Categoria[];
   onAgregar: (clave: string) => void;
 }) {
+  // Sin elegir es "Todas".
+  const [categoriaId, setCategoriaId] = useState<number>();
+  const visibles = productos.filter((producto) => !categoriaId || producto.categoria_ids.includes(categoriaId));
+
   return (
-    <div className="grid gap-y-8 sm:grid-cols-3 sm:gap-x-4 sm:gap-y-10">
-      {productos.map((producto) => (
-        <Tarjeta key={producto.id} producto={producto} onAgregar={onAgregar} />
-      ))}
+    <div>
+      {categorias.length > 0 && (
+        // En el celular, si no entran, se desplazan de lado. min-w-0: un fieldset se estira a su
+        // contenido aunque se desplace, y ensancharía la página.
+        <fieldset className="mb-6 flex min-w-0 gap-2 overflow-x-auto pb-1">
+          <legend className="sr-only">Categorías</legend>
+          {[{ id: undefined, nombre: "Todas" }, ...categorias].map((categoria) => (
+            <label
+              key={categoria.id ?? 0}
+              className="relative flex min-h-11 shrink-0 items-center rounded-full border border-line px-4 text-sm has-checked:border-ink has-checked:bg-ink has-checked:text-white has-focus-visible:outline-2 lg:min-h-9"
+            >
+              <input
+                type="radio"
+                name="categoria"
+                checked={categoriaId === categoria.id}
+                onChange={() => setCategoriaId(categoria.id)}
+                // Invisible y encima de todo el botón: el toque cae en el radio.
+                className="absolute inset-0 cursor-pointer appearance-none rounded-full"
+              />
+              {categoria.nombre}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <div className="grid gap-y-8 sm:grid-cols-3 sm:gap-x-4 sm:gap-y-10">
+        {visibles.map((producto) => (
+          <Tarjeta key={producto.id} producto={producto} onAgregar={onAgregar} />
+        ))}
+      </div>
     </div>
   );
 }

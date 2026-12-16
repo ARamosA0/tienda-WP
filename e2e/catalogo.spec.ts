@@ -6,8 +6,11 @@ type OpcionDePrueba = string | { nombre: string; precio_centimos?: number };
 type VarianteDePrueba = OpcionDePrueba | { nombre: string; precio_centimos?: number; subvariantes: OpcionDePrueba[] };
 const opcion = (opcion: OpcionDePrueba) => (typeof opcion === "string" ? { nombre: opcion } : opcion);
 
-// Crea una tienda con esos productos y sus variantes, para los datos que no tiene tienda-demo. Devuelve su link.
-async function tiendaCon(...productos: { nombre: string; descripcion: string; variantes?: VarianteDePrueba[] }[]) {
+// Crea una tienda con esos productos, sus variantes y sus categorías, para los datos que no tiene
+// tienda-demo. Devuelve su link.
+async function tiendaCon(
+  ...productos: { nombre: string; descripcion: string; variantes?: VarianteDePrueba[]; categorias?: string[] }[]
+) {
   const cuenta = await crearCuenta();
   const { data: tienda, error } = await admin
     .from("tiendas")
@@ -50,6 +53,24 @@ async function tiendaCon(...productos: { nombre: string; descripcion: string; va
         );
       if (errorSub) throw errorSub;
     }
+  }
+  const nombres = [...new Set(productos.flatMap(({ categorias = [] }) => categorias))];
+  if (nombres.length) {
+    const { data: categorias, error } = await admin
+      .from("categorias")
+      .insert(nombres.map((nombre) => ({ tienda_id: tienda.id, nombre })))
+      .select("id, nombre");
+    if (error) throw error;
+    const { error: errorUnion } = await admin.from("productos_categorias").insert(
+      productos.flatMap(({ nombre, categorias: suyas = [] }) =>
+        suyas.map((categoria) => ({
+          producto_id: guardados.find((guardado) => guardado.nombre === nombre)!.id,
+          categoria_id: categorias.find((otra) => otra.nombre === categoria)!.id,
+          tienda_id: tienda.id,
+        })),
+      ),
+    );
+    if (errorUnion) throw errorUnion;
   }
   return tienda.slug as string;
 }
@@ -626,4 +647,52 @@ test("en el carrito de un cliente, al recargar, una opción que el dueño quitó
   const small = lineas.filter({ hasText: "Polo (Rojo, Small)" });
   await expect(small.getByText("Cantidad: 2")).toBeVisible();
   await expect(small.getByText("S/ 64.00")).toBeVisible();
+});
+
+test("en el catálogo, arriba están 'Todas' y un botón por categoría, en orden alfabético, y tocar una muestra solo sus productos", async ({
+  page,
+}) => {
+  const link = await tiendaCon(
+    { nombre: "Polo", descripcion: "", categorias: ["Polos", "Ofertas"] },
+    { nombre: "Gorra", descripcion: "", categorias: ["Gorras"] },
+    { nombre: "Llavero", descripcion: "" },
+  );
+  await page.goto(`/${link}`);
+  const filtro = page.getByRole("group", { name: "Categorías" });
+  const nombres = page.getByRole("article").getByRole("heading");
+  const elegir = (nombre: string) => filtro.getByRole("radio", { name: nombre }).check();
+
+  await expect(filtro.locator("label")).toHaveText(["Todas", "Gorras", "Ofertas", "Polos"]);
+  await expect(filtro.getByRole("radio", { name: "Todas" })).toBeChecked();
+  await expect(nombres).toHaveText(["Polo", "Gorra", "Llavero"]);
+
+  // Uno en dos categorías aparece en las dos; uno sin categoría, solo en "Todas".
+  await elegir("Ofertas");
+  await expect(nombres).toHaveText(["Polo"]);
+  await elegir("Polos");
+  await expect(nombres).toHaveText(["Polo"]);
+  await elegir("Gorras");
+  await expect(nombres).toHaveText(["Gorra"]);
+  await elegir("Todas");
+  await expect(nombres).toHaveText(["Polo", "Gorra", "Llavero"]);
+});
+
+test("una categoría sin productos activos no aparece en el catálogo, y una tienda sin categorías no muestra la fila de botones", async ({
+  page,
+}) => {
+  const link = await tiendaCon(
+    { nombre: "Polo", descripcion: "", categorias: ["Polos"] },
+    { nombre: "Gorra", descripcion: "", categorias: ["Gorras"] },
+  );
+  const { data: tienda } = await admin.from("tiendas").select("id").eq("slug", link).single();
+  // Gorras queda solo con un producto desactivado, y Vacía no tiene ninguno.
+  await admin.from("productos").update({ activo: false }).eq("tienda_id", tienda!.id).eq("nombre", "Gorra");
+  await admin.from("categorias").insert({ tienda_id: tienda!.id, nombre: "Vacía" });
+  await page.goto(`/${link}`);
+  const filtro = page.getByRole("group", { name: "Categorías" });
+  await expect(filtro.locator("label")).toHaveText(["Todas", "Polos"]);
+
+  await page.goto(`/${await tiendaCon({ nombre: "Llavero", descripcion: "" })}`);
+  await expect(page.getByRole("heading", { name: "Llavero" })).toBeVisible();
+  await expect(filtro).toHaveCount(0);
 });

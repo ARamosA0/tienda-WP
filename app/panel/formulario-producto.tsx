@@ -10,6 +10,7 @@ import { clienteSupabaseNavegador, sesionTerminada } from "@/lib/supabase/navega
 import { errorDeVariantes } from "@/lib/variantes";
 import { agregarProducto, editarProducto, recargar } from "./acciones";
 import { EditorVariantes } from "./editor-variantes";
+import type { Categoria } from "./categorias";
 
 // Códigos con los que el almacenamiento rechaza una foto (límites en supabase/migrations).
 const mensajesFoto: Record<string, string> = {
@@ -19,7 +20,16 @@ const mensajesFoto: Record<string, string> = {
 
 // Botón que abre el formulario en un diálogo (pantalla completa en el celular).
 // Con producto es "Editar" y muestra sus datos; sin él es "Agregar producto".
-export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; producto?: Producto }) {
+export function FormularioProducto({
+  tiendaId,
+  producto,
+  categorias = [],
+}: {
+  tiendaId: number;
+  // Viene de la tabla del panel: con sus categorías, no con los ids del catálogo.
+  producto?: Omit<Producto, "categoria_ids"> & { categorias: Categoria[] };
+  categorias?: Categoria[];
+}) {
   const idTitulo = useId();
   const router = useRouter();
   const dialogo = useRef<HTMLDialogElement>(null);
@@ -92,11 +102,17 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
     if (fotoSubida.current) formulario.set("foto", fotoSubida.current);
     if (producto) {
       // Solo se envía lo que cambió: lo demás puede ser viejo si el producto se editó en otra pestaña.
-      for (const campo of elemento.querySelectorAll<HTMLInputElement>("input[name]:not([type=file])")) {
+      const campos = [...elemento.querySelectorAll<HTMLInputElement>("input[name]:not([type=file])")];
+      for (const campo of campos) {
         // Las variantes van en un campo oculto, que guarda en data-inicial cómo estaban.
-        if (campo.value !== (campo.dataset.inicial ?? campo.defaultValue)) cambiados.current.add(campo.name);
-        if (!cambiados.current.has(campo.name)) formulario.delete(campo.name);
+        const cambio =
+          campo.type === "checkbox"
+            ? campo.checked !== campo.defaultChecked
+            : campo.value !== (campo.dataset.inicial ?? campo.defaultValue);
+        if (cambio) cambiados.current.add(campo.name);
       }
+      // Después de mirarlos todos: las casillas de las categorías comparten el nombre.
+      for (const campo of campos) if (!cambiados.current.has(campo.name)) formulario.delete(campo.name);
       if (!cambiados.current.size && !fotoSubida.current) return null;
       return editarProducto(producto.id, formulario);
     }
@@ -172,6 +188,32 @@ export function FormularioProducto({ tiendaId, producto }: { tiendaId: number; p
               placeholder="35.50"
               defaultValue={producto && (producto.precio_centimos / 100).toFixed(2)}
             />
+            {categorias.length > 0 && (
+              // Empieza de nuevo si cambian las categorías guardadas del producto.
+              <fieldset key={JSON.stringify(producto?.categorias)} className="flex flex-col gap-2">
+                <legend className="mb-1.5 text-sm font-medium">Categorías (opcional)</legend>
+                {/* Va siempre, vacío: así, al desmarcar todas, "categorias" llega igual. */}
+                <input type="hidden" name="categorias" value="" />
+                <div className="flex flex-wrap gap-2">
+                  {categorias.map((categoria) => (
+                    <label
+                      key={categoria.id}
+                      className="relative flex min-h-11 items-center rounded-lg border border-line px-3 py-2 text-sm wrap-anywhere has-checked:border-ink has-checked:bg-ink has-checked:text-white has-focus-visible:outline-2"
+                    >
+                      {/* Cubre toda la etiqueta, para tocarla en cualquier parte. */}
+                      <input
+                        type="checkbox"
+                        name="categorias"
+                        value={categoria.id}
+                        defaultChecked={producto?.categorias.some(({ id }) => id === categoria.id)}
+                        className="absolute inset-0 cursor-pointer appearance-none rounded-lg"
+                      />
+                      {categoria.nombre}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
             {/* Empieza de nuevo al vaciar el formulario, y si cambian las variantes guardadas. */}
             <EditorVariantes
               key={`${vueltas} ${JSON.stringify(producto?.variantes)}`}

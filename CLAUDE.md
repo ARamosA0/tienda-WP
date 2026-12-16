@@ -27,6 +27,7 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 - Los nombres del dominio van en español: tablas, columnas y componentes (`tiendas`, `precio_centimos`, `Carrito`).
 - Los precios se guardan en céntimos, como números enteros.
 - Las validaciones viven en la base de datos, como restricciones con nombre (por ejemplo, `tiendas_slug_key`). La app solo traduce el nombre de la restricción a un mensaje para el usuario.
+- Cada tabla nueva en `public` empieza con `revoke all on … from anon, authenticated;` antes de sus `grant`: Supabase da todos los permisos por defecto, y los permisos por columna no limitan nada sin ese `revoke`.
 - Next.js 16.5 tiene `cacheComponents` activo: los datos que cambian en cada visita se leen dentro de `<Suspense>`, con un texto de carga.
 - Antes de usar una API de Next.js, revisa `node_modules/next/dist/docs/` (ver [AGENTS.md](AGENTS.md)): esta versión es más nueva que lo que el modelo conoce.
 - El diseño se piensa primero para celular. Las pruebas e2e corren en computadora y en celular (Pixel 7).
@@ -58,7 +59,7 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 
 ### Catálogo y productos
 
-- Producto: foto, descripción (ahí el dueño agrega más detalles) y precio. Tiene variantes y categoría.
+- Producto: foto, descripción (ahí el dueño agrega más detalles) y precio. Tiene variantes, y puede estar en varias categorías o en ninguna.
 - Las variantes pueden tener subvariantes (solo dos niveles). Cada una tiene nombre, y precio y descripción opcionales: sin precio, usa el de arriba.
 - El cliente navega y filtra el catálogo por categorías.
 - El dueño puede desactivar un producto: los clientes no lo ven en el catálogo, y el dueño lo ve en su panel como desactivado. Desactivar no es quitar: quitar un producto lo borra.
@@ -66,7 +67,7 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 ### Descuentos
 
 - Por producto o por categoría. En porcentaje o monto fijo. Fecha de inicio y de fin opcionales.
-- Si un producto tiene un descuento propio y otro por su categoría, se aplica solo el mayor.
+- Si un producto tiene un descuento propio y otros por sus categorías, se aplica solo el mayor.
 
 ### Stock
 

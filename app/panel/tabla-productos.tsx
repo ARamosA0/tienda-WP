@@ -6,8 +6,10 @@ import { direccionDeFoto } from "@/lib/producto";
 import { clienteSupabase } from "@/lib/supabase/server";
 import { CambiarActivo } from "./cambiar-activo";
 import { FormularioProducto } from "./formulario-producto";
-import { QuitarProducto } from "./quitar-producto";
+import { quitarProducto } from "./acciones";
+import { Quitar } from "./quitar";
 import { SelectorOrden } from "./selector-orden";
+import type { Categoria } from "./categorias";
 
 // Hora de Lima: el servidor (Vercel) corre en UTC.
 const fecha = new Intl.DateTimeFormat("es-PE", { dateStyle: "medium", timeZone: "America/Lima" });
@@ -47,7 +49,14 @@ function textoVariantes(variantes: { id: number; nombre: string; variante_id: nu
 
 export type SearchParams = Promise<{ pagina?: Dato; nombre?: Dato; orden?: Dato }>;
 
-export async function TablaProductos({ searchParams }: { searchParams: SearchParams }) {
+// categorias: las de la tienda, para el diálogo de editar.
+export async function TablaProductos({
+  searchParams,
+  categorias,
+}: {
+  searchParams: SearchParams;
+  categorias: Categoria[];
+}) {
   const { pagina: textoPagina, nombre: textoNombre = "", orden: textoOrden } = await searchParams;
   // El teclado del celular agrega un espacio al aceptar una sugerencia.
   const nombre = [textoNombre].flat()[0].trim();
@@ -69,10 +78,11 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
   // La regla de acceso solo deja ver los productos de la tienda del dueño.
   let consulta = supabase
     .from("productos")
-    .select("id, tienda_id, nombre, descripcion, precio_centimos, foto, creado_en, activo, variantes(id, nombre, variante_id, precio_centimos, descripcion)", {
+    .select("id, tienda_id, nombre, descripcion, precio_centimos, foto, creado_en, activo, variantes(id, nombre, variante_id, precio_centimos, descripcion), categorias(id, nombre)", {
       count: "exact",
     })
-    .order("orden", { referencedTable: "variantes" });
+    .order("orden", { referencedTable: "variantes" })
+    .order("nombre", { referencedTable: "categorias" });
   // Con una expresión regular y no con ilike: ahí %, _ y * son comodines, y * no se puede escapar.
   if (nombre) consulta = consulta.regexMatch("nombre_para_buscar", paraBuscar(nombre));
   const { data: productos, count, error } = await consulta
@@ -155,14 +165,25 @@ export async function TablaProductos({ searchParams }: { searchParams: SearchPar
                     {textoVariantes(producto.variantes)}
                   </span>
                 )}
+                {producto.categorias.length > 0 && (
+                  <span className="block text-sm font-normal text-muted">
+                    Categorías: {producto.categorias.map(({ nombre }: { nombre: string }) => nombre).join(", ")}
+                  </span>
+                )}
               </td>
               <td className="whitespace-nowrap tabular-nums sm:py-3 sm:pr-3">{soles(producto.precio_centimos)}</td>
               <td className="text-sm whitespace-nowrap text-muted sm:py-3 sm:pr-3">{fecha.format(new Date(producto.creado_en))}</td>
               <td className="col-span-2 sm:w-0 sm:py-3">
                 <div className="mt-3 grid grid-cols-3 gap-2 sm:mt-0 sm:grid-cols-[repeat(3,auto)]">
-                  <FormularioProducto tiendaId={producto.tienda_id} producto={producto} />
+                  <FormularioProducto tiendaId={producto.tienda_id} producto={producto} categorias={categorias} />
                   <CambiarActivo id={producto.id} nombre={producto.nombre} activo={producto.activo} />
-                  <QuitarProducto id={producto.id} nombre={producto.nombre} />
+                  <Quitar
+                    id={producto.id}
+                    nombre={producto.nombre}
+                    elemento="el producto"
+                    aviso="Se borra de tu tienda y de tu catálogo, y no se puede deshacer."
+                    action={quitarProducto}
+                  />
                 </div>
               </td>
             </tr>

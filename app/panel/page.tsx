@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { clienteSupabase } from "@/lib/supabase/server";
+import { Categorias } from "./categorias";
 import { FormularioTienda } from "./formulario";
 import { FormularioProducto } from "./formulario-producto";
 import { TablaProductos, type SearchParams } from "./tabla-productos";
@@ -48,6 +49,13 @@ async function Contenido({ searchParams }: { searchParams: SearchParams }) {
     );
   }
 
+  // La regla de acceso solo deja ver las de la tienda del dueño. Van a la sección y al diálogo del producto.
+  const { data: categorias, error: errorCategorias } = await supabase
+    .from("categorias")
+    .select("id, nombre")
+    .order("nombre");
+  if (errorCategorias) throw errorCategorias;
+
   const host = (await headers()).get("host");
   return (
     <>
@@ -67,11 +75,13 @@ async function Contenido({ searchParams }: { searchParams: SearchParams }) {
         </div>
       </dl>
 
+      <Categorias tiendaId={tienda.id} categorias={categorias} />
+
       <div className="mt-12 flex items-center justify-between gap-4">
         <h2 className="text-lg font-semibold">Productos</h2>
-        <FormularioProducto tiendaId={tienda.id} />
+        <FormularioProducto tiendaId={tienda.id} categorias={categorias} />
       </div>
-      <TablaProductos searchParams={searchParams} />
+      <TablaProductos searchParams={searchParams} categorias={categorias} />
     </>
   );
 }

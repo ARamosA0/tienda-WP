@@ -1,16 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Catalogo, type Producto } from "./catalogo";
+import { Catalogo, type Categoria, type Producto } from "./catalogo";
 import { Carrito } from "./carrito";
 
 export function Tienda({
   slug,
   productos,
+  categorias,
   whatsapp,
 }: {
   slug: string;
   productos: Producto[];
+  categorias: Categoria[];
   whatsapp: string | null;
 }) {
   const [cantidades, setCantidades] = useState<Record<string, number>>({});
@@ -44,7 +46,7 @@ export function Tienda({
 
   return (
     <div className="lg:grid lg:grid-cols-[1fr_20rem] lg:items-start lg:gap-12">
-      <Catalogo productos={productos} onAgregar={sumarUno} />
+      <Catalogo productos={productos} categorias={categorias} onAgregar={sumarUno} />
       <Carrito
         productos={productos}
         cantidades={cantidades}
