@@ -66,10 +66,19 @@ export async function crearTienda(_estado: unknown, formulario: FormData) {
 function datosDelProducto(formulario: FormData) {
   const texto = (campo: string) => formulario.get(campo)?.toString();
   const precio = texto("precio");
+  // "descuento" es lo que eligió: "" (sin descuento), "porcentaje" o "monto". La otra columna queda en null.
+  const descuento = texto("descuento");
   return {
     nombre: texto("nombre")?.trim(),
     descripcion: texto("descripcion"),
     precio_centimos: precio === undefined ? undefined : precioEnCentimos(precio),
+    ...(descuento !== undefined && {
+      descuento_porcentaje: descuento === "porcentaje" ? Number(texto("descuento_porcentaje")) : null,
+      descuento_centimos: descuento === "monto" ? precioEnCentimos(texto("descuento_monto") ?? "") : null,
+      // Sin descuento no hay fechas. Una fecha vacía es que no tiene.
+      descuento_desde: (descuento && texto("descuento_desde")) || null,
+      descuento_hasta: (descuento && texto("descuento_hasta")) || null,
+    }),
   };
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { conDescuento, type Descuento } from "@/lib/descuento";
 import { soles } from "@/lib/precio";
 import { direccionDeFoto } from "@/lib/producto";
 
@@ -11,6 +12,7 @@ export type Producto = {
   precio_centimos: number;
   foto: string;
   categoria_ids: number[];
+  descuentos: Descuento[];
   // Las subvariantes tienen el id de su variante en variante_id.
   variantes: Variante[];
 };
@@ -112,12 +114,12 @@ function Tarjeta({ producto, onAgregar }: { producto: Producto; onAgregar: (clav
   // Lo que se agrega: la subvariante si la variante tiene, o la variante.
   const elegida = subvariantes.length ? subvarianteId : varianteId;
   // Precios de lo que todavía se puede agregar: las opciones que caben en lo elegido.
-  // Si no cuestan todas lo mismo, se muestra "Desde" y el más bajo.
+  // Si no cuestan todas lo mismo, se muestra "Desde" y el más bajo, ya rebajado.
   const posibles = opcionesDe(producto)
     .filter((opcion) => !varianteId || opcion.varianteId === varianteId)
     .filter((opcion) => !subvarianteId || opcion.id === subvarianteId)
-    .map((opcion) => opcion.precio_centimos);
-  const precio = Math.min(...posibles);
+    .map((opcion) => ({ antes: opcion.precio_centimos, ...conDescuento(opcion.precio_centimos, producto.descuentos) }));
+  const mejor = posibles.reduce((uno, otro) => (otro.precio < uno.precio ? otro : uno));
 
   return (
     <article className="grid grid-cols-[6rem_1fr] gap-x-4 sm:flex sm:flex-col">
@@ -133,9 +135,22 @@ function Tarjeta({ producto, onAgregar }: { producto: Producto; onAgregar: (clav
       />
       <h2 className="font-semibold leading-snug wrap-anywhere sm:mt-3">{producto.nombre}</h2>
       <p className="mt-1 text-sm wrap-anywhere text-muted">{producto.descripcion}</p>
-      <p className="mt-auto pt-2 font-semibold tabular-nums">
-        {posibles.some((otro) => otro !== precio) && "Desde "}
-        {soles(precio)}
+      <p className="mt-auto flex flex-wrap items-baseline gap-x-2 pt-2 font-semibold tabular-nums">
+        {mejor.descuento && (
+          <s className="font-normal text-muted">
+            <span className="sr-only">Antes </span>
+            {soles(mejor.antes)}
+          </s>
+        )}
+        <span>
+          {posibles.some((otro) => otro.precio !== mejor.precio) && "Desde "}
+          {soles(mejor.precio)}
+        </span>
+        {mejor.descuento && (
+          <span className="rounded-md bg-ink px-1.5 text-xs text-white">
+            -{mejor.descuento.porcentaje ? `${mejor.descuento.porcentaje}%` : soles(mejor.descuento.centimos!)}
+          </span>
+        )}
       </p>
       {variantes.length > 0 && (
         <div className="mt-3 flex flex-col gap-2">

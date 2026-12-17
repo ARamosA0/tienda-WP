@@ -27,7 +27,7 @@ export function FormularioProducto({
 }: {
   tiendaId: number;
   // Viene de la tabla del panel: con sus categorías, no con los ids del catálogo.
-  producto?: Omit<Producto, "categoria_ids"> & { categorias: Categoria[] };
+  producto?: Omit<Producto, "categoria_ids" | "descuentos"> & { categorias: Categoria[] };
   categorias?: Categoria[];
 }) {
   const idTitulo = useId();
@@ -106,12 +106,12 @@ export function FormularioProducto({
       for (const campo of campos) {
         // Las variantes van en un campo oculto, que guarda en data-inicial cómo estaban.
         const cambio =
-          campo.type === "checkbox"
+          campo.type === "checkbox" || campo.type === "radio"
             ? campo.checked !== campo.defaultChecked
             : campo.value !== (campo.dataset.inicial ?? campo.defaultValue);
         if (cambio) cambiados.current.add(campo.name);
       }
-      // Después de mirarlos todos: las casillas de las categorías comparten el nombre.
+      // Después de mirarlos todos: las casillas de las categorías, y los radios del descuento, comparten el nombre.
       for (const campo of campos) if (!cambiados.current.has(campo.name)) formulario.delete(campo.name);
       if (!cambiados.current.size && !fotoSubida.current) return null;
       return editarProducto(producto.id, formulario);
@@ -188,6 +188,47 @@ export function FormularioProducto({
               placeholder="35.50"
               defaultValue={producto && (producto.precio_centimos / 100).toFixed(2)}
             />
+            {/* group: el campo del porcentaje o del monto se ve solo con el suyo elegido. */}
+            <fieldset className="group flex flex-col gap-3">
+              <legend className="mb-1.5 text-sm font-medium">Descuento (opcional)</legend>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  ["", "Sin descuento"],
+                  ["porcentaje", "Porcentaje"],
+                  ["monto", "Monto fijo"],
+                ].map(([valor, nombre]) => (
+                  <label
+                    key={valor}
+                    className="relative flex min-h-11 items-center rounded-lg border border-line px-3 py-2 text-sm has-checked:border-ink has-checked:bg-ink has-checked:text-white has-focus-visible:outline-2"
+                  >
+                    <input
+                      type="radio"
+                      name="descuento"
+                      value={valor}
+                      defaultChecked={!valor}
+                      className="absolute inset-0 cursor-pointer appearance-none rounded-lg"
+                    />
+                    {nombre}
+                  </label>
+                ))}
+              </div>
+              <div className="hidden group-has-[[value=porcentaje]:checked]:block">
+                <Campo etiqueta="Porcentaje de descuento" name="descuento_porcentaje" inputMode="numeric" placeholder="25" />
+              </div>
+              <div className="hidden group-has-[[value=monto]:checked]:block">
+                <Campo
+                  etiqueta="Monto de descuento"
+                  prefijo="S/"
+                  name="descuento_monto"
+                  inputMode="decimal"
+                  placeholder="10.00"
+                />
+              </div>
+              <div className="hidden gap-3 group-has-[[value=porcentaje]:checked]:grid group-has-[[value=monto]:checked]:grid sm:grid-cols-2">
+                <Campo etiqueta="Desde (opcional)" name="descuento_desde" type="date" />
+                <Campo etiqueta="Hasta (opcional)" name="descuento_hasta" type="date" />
+              </div>
+            </fieldset>
             {categorias.length > 0 && (
               // Empieza de nuevo si cambian las categorías guardadas del producto.
               <fieldset key={JSON.stringify(producto?.categorias)} className="flex flex-col gap-2">
