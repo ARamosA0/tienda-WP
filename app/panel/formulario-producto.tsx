@@ -4,6 +4,7 @@ import { useId, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { Producto } from "@/app/[tienda]/catalogo";
 import { Campo } from "@/components/campo";
+import { errorDeMonto } from "@/lib/descuento";
 import { errorDePrecio } from "@/lib/precio";
 import { direccionDeFoto, MENSAJE_NOMBRE } from "@/lib/producto";
 import { clienteSupabaseNavegador, sesionTerminada } from "@/lib/supabase/navegador";
@@ -82,6 +83,8 @@ export function FormularioProducto({
     if (errorPrecio) return errorPrecio;
     const errorVariantes = errorDeVariantes(JSON.parse(String(formulario.get("variantes"))));
     if (errorVariantes) return errorVariantes;
+    const errorMonto = errorDeMonto(formulario);
+    if (errorMonto) return errorMonto;
 
     const foto = formulario.get("foto") as File;
     // Sin elegir una foto llega un archivo sin nombre. Solo pasa al editar: al agregar es obligatoria.

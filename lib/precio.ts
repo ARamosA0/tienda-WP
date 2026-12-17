@@ -1,7 +1,7 @@
 export const MENSAJE_PRECIO = "El precio debe ser mayor a 0, con hasta 2 decimales.";
 
 // Lo máximo que guarda la columna precio_centimos (integer): S/ 21 474 836.47.
-const MAXIMO_CENTIMOS = 2_147_483_647;
+export const MAXIMO_CENTIMOS = 2_147_483_647;
 
 // Convierte el precio que escribe el dueño en soles ("35.50" o "35,50") a céntimos.
 // Devuelve null si no es un número con hasta 2 decimales. Que sea mayor a 0 lo

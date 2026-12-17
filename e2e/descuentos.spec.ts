@@ -448,3 +448,97 @@ test("con su sesión, un dueño no puede poner, cambiar ni quitar el descuento d
     expect((await cambiar(tabla, id, { descuento_porcentaje: 10 })).data).toEqual([{ id }]);
   }
 });
+
+test("'Ordenar por: Mayor descuento' funciona con precios altos y un porcentaje", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const producto = { tienda_id: tienda.id, descripcion: "", foto: "/demo/producto.svg" };
+  const { error } = await admin.from("productos").insert([
+    // El precio más alto que se puede guardar: S/ 21474836.47.
+    { ...producto, nombre: "Auto", precio_centimos: 2147483647, descuento_porcentaje: 10 },
+    { ...producto, nombre: "Polo", precio_centimos: 4000, descuento_porcentaje: 5 },
+  ]);
+  if (error) throw error;
+  await page.reload();
+
+  const filas = page.getByRole("row").filter({ has: page.getByRole("img") });
+  await page.getByRole("combobox", { name: "Ordenar por" }).selectOption("Mayor descuento");
+  await expect(filas.nth(0)).toContainText("Auto");
+  await expect(filas.nth(1)).toContainText("Polo");
+});
+
+test("'Ordenar por: Mayor descuento' calcula la rebaja sobre el precio de cada opción, como el catálogo", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const { data: categoria, error: errorCategoria } = await admin
+    .from("categorias")
+    .insert({ tienda_id: tienda.id, nombre: "Fijo", descuento_centimos: 1000 })
+    .select("id")
+    .single();
+  if (errorCategoria) throw errorCategoria;
+  const producto = { tienda_id: tienda.id, descripcion: "", foto: "/demo/producto.svg" };
+  const { data: productos, error } = await admin
+    .from("productos")
+    .insert([
+      { ...producto, nombre: "Llavero", precio_centimos: 500 },
+      { ...producto, nombre: "Gorra", precio_centimos: 4000, descuento_porcentaje: 10 },
+    ])
+    .select("id, nombre");
+  if (error) throw error;
+  const llavero = productos.find(({ nombre }) => nombre === "Llavero")!.id;
+  // S/ 10.00 no baja el Chico, de S/ 5.00, pero sí el Grande, de S/ 40.00: un 25 %, más que el 10 % de la Gorra.
+  const { error: errorVariantes } = await admin.from("variantes").insert([
+    { producto_id: llavero, nombre: "Chico", orden: 0 },
+    { producto_id: llavero, nombre: "Grande", precio_centimos: 4000, orden: 1 },
+  ]);
+  if (errorVariantes) throw errorVariantes;
+  const { error: errorUnion } = await admin
+    .from("productos_categorias")
+    .insert({ producto_id: llavero, categoria_id: categoria.id, tienda_id: tienda.id });
+  if (errorUnion) throw errorUnion;
+  await page.reload();
+
+  const filas = page.getByRole("row").filter({ has: page.getByRole("img") });
+  await page.getByRole("combobox", { name: "Ordenar por" }).selectOption("Mayor descuento");
+  await expect(filas.nth(0)).toContainText("Llavero");
+  await expect(filas.nth(1)).toContainText("Gorra");
+});
+
+test("un monto de descuento que no entra en la base muestra que es demasiado alto, en el producto y en la categoría, y no se guarda", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const { data: categoria, error } = await admin
+    .from("categorias")
+    .insert({ tienda_id: tienda.id, nombre: "Polos" })
+    .select("id")
+    .single();
+  if (error) throw error;
+  await page.reload();
+  // Uno más que el tope de integer en Postgres: 2 147 483 647 céntimos.
+  const demasiado = "21474836.48";
+  const mensaje = "El monto de descuento es demasiado alto.";
+
+  await page.getByRole("button", { name: "Agregar producto" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Agregar producto" });
+  await dialogo.getByLabel("Foto").setInputFiles(FOTO_PNG);
+  await dialogo.getByLabel("Nombre").fill("Polo rojo");
+  await dialogo.getByLabel("Precio").fill("40.00");
+  await dialogo.getByRole("radio", { name: "Monto fijo" }).check();
+  await dialogo.getByLabel("Monto de descuento").fill(demasiado);
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialogo.getByRole("alert")).toHaveText(mensaje);
+  expect(await cuantosProductos(tienda.id)).toBe(0);
+  // Se revisa antes de subir la foto, para no dejarla sin producto.
+  expect((await admin.storage.from("fotos").list(String(tienda.id))).data).toEqual([]);
+  await dialogo.getByRole("button", { name: "Cancelar" }).click();
+
+  await page.getByRole("button", { name: "Descuento de Polos" }).click();
+  const descuento = page.getByRole("dialog", { name: "Descuento de la categoría" });
+  await descuento.getByRole("radio", { name: "Monto fijo" }).check();
+  await descuento.getByLabel("Monto de descuento").fill(demasiado);
+  await descuento.getByRole("button", { name: "Guardar" }).click();
+  await expect(descuento.getByRole("alert")).toHaveText(mensaje);
+  const { data: guardada } = await admin.from("categorias").select("descuento_centimos").eq("id", categoria.id).single();
+  expect(guardada).toEqual({ descuento_centimos: null });
+});

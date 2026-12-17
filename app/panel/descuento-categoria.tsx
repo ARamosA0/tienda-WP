@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, useTransition, type FormEvent } from "react";
+import { errorDeMonto } from "@/lib/descuento";
 import { avisoDeFalla } from "@/lib/supabase/navegador";
 import { descuentoDeCategoria } from "./acciones";
 import { CamposDescuento, type DescuentoGuardado } from "./campos-descuento";
@@ -63,9 +64,9 @@ function Formulario({
     evento.preventDefault();
     const formulario = new FormData(evento.currentTarget);
     startTransition(async () => {
-      const mensaje = await descuentoDeCategoria(id, formulario).catch((falla) =>
-        avisoDeFalla(falla, "guardar el descuento"),
-      );
+      const mensaje =
+        errorDeMonto(formulario) ??
+        (await descuentoDeCategoria(id, formulario).catch((falla) => avisoDeFalla(falla, "guardar el descuento")));
       setError(mensaje);
       if (!mensaje) onGuardado();
     });

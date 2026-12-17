@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { conDescuento } from "./descuento";
+import { conDescuento, errorDeMonto } from "./descuento";
 
 const porcentaje = (porcentaje: number) => ({ porcentaje, centimos: null });
 const monto = (centimos: number) => ({ porcentaje: null, centimos });
@@ -29,4 +29,16 @@ test("entre varios descuentos se aplica el que deja el precio más bajo", () => 
   expect(conDescuento(3500, [porcentaje(25), monto(1000)])).toEqual({ precio: 2500, descuento: monto(1000) });
   // Un monto que no se aplica no le gana a un porcentaje.
   expect(conDescuento(3500, [monto(5000), porcentaje(25)])).toEqual({ precio: 2625, descuento: porcentaje(25) });
+});
+
+test("errorDeMonto: S/ 21474836.47 entra en la base y un céntimo más es demasiado alto; solo cuenta con 'Monto fijo'", () => {
+  const formulario = (descuento: string, monto: string) => {
+    const datos = new FormData();
+    datos.set("descuento", descuento);
+    datos.set("descuento_monto", monto);
+    return datos;
+  };
+  expect(errorDeMonto(formulario("monto", "21474836.47"))).toBeNull();
+  expect(errorDeMonto(formulario("monto", "21474836.48"))).toBe("El monto de descuento es demasiado alto.");
+  expect(errorDeMonto(formulario("", "21474836.48"))).toBeNull();
 });
