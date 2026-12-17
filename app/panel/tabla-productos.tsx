@@ -6,6 +6,7 @@ import { direccionDeFoto } from "@/lib/producto";
 import { clienteSupabase } from "@/lib/supabase/server";
 import { CambiarActivo } from "./cambiar-activo";
 import { FormularioProducto } from "./formulario-producto";
+import { LineaDescuento } from "./campos-descuento";
 import { quitarProducto } from "./acciones";
 import { Quitar } from "./quitar";
 import { SelectorOrden } from "./selector-orden";
@@ -22,6 +23,8 @@ const ORDENES = [
   { valor: "antiguos", texto: "Más antiguos", columna: "creado_en", ascending: true },
   { valor: "precio-menor", texto: "Precio: de menor a mayor", columna: "precio_centimos", ascending: true },
   { valor: "precio-mayor", texto: "Precio: de mayor a menor", columna: "precio_centimos", ascending: false },
+  // descuento_de_hoy (supabase/migrations): cuánto baja hoy el precio. null si no tiene.
+  { valor: "mayor-descuento", texto: "Mayor descuento", columna: "descuento_de_hoy", ascending: false },
 ];
 
 // En minúsculas y sin tildes, como nombre_para_buscar (supabase/migrations), y con
@@ -78,7 +81,7 @@ export async function TablaProductos({
   // La regla de acceso solo deja ver los productos de la tienda del dueño.
   let consulta = supabase
     .from("productos")
-    .select("id, tienda_id, nombre, descripcion, precio_centimos, foto, creado_en, activo, variantes(id, nombre, variante_id, precio_centimos, descripcion), categorias(id, nombre)", {
+    .select("id, tienda_id, nombre, descripcion, precio_centimos, foto, creado_en, activo, descuento_porcentaje, descuento_centimos, descuento_desde, descuento_hasta, variantes(id, nombre, variante_id, precio_centimos, descripcion), categorias(id, nombre)", {
       count: "exact",
     })
     .order("orden", { referencedTable: "variantes" })
@@ -86,7 +89,8 @@ export async function TablaProductos({
   // Con una expresión regular y no con ilike: ahí %, _ y * son comodines, y * no se puede escapar.
   if (nombre) consulta = consulta.regexMatch("nombre_para_buscar", paraBuscar(nombre));
   const { data: productos, count, error } = await consulta
-    .order(orden.columna, { ascending: orden.ascending })
+    // Los productos sin descuento hoy (null) van al final.
+    .order(orden.columna, { ascending: orden.ascending, nullsFirst: false })
     // Desempate: sin él, dos productos iguales podrían repetirse o faltar entre páginas.
     .order("id", { ascending: orden.ascending })
     .range(desde, desde + POR_PAGINA - 1);
@@ -170,6 +174,7 @@ export async function TablaProductos({
                     Categorías: {producto.categorias.map(({ nombre }: { nombre: string }) => nombre).join(", ")}
                   </span>
                 )}
+                <LineaDescuento guardado={producto} />
               </td>
               <td className="whitespace-nowrap tabular-nums sm:py-3 sm:pr-3">{soles(producto.precio_centimos)}</td>
               <td className="text-sm whitespace-nowrap text-muted sm:py-3 sm:pr-3">{fecha.format(new Date(producto.creado_en))}</td>

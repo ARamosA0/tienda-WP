@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { conDescuento, etiquetaDe, type Descuento } from "@/lib/descuento";
 import { soles } from "@/lib/precio";
 import { direccionDeFoto } from "@/lib/producto";
 
@@ -11,6 +12,7 @@ export type Producto = {
   precio_centimos: number;
   foto: string;
   categoria_ids: number[];
+  descuentos: Descuento[];
   // Las subvariantes tienen el id de su variante en variante_id.
   variantes: Variante[];
 };
@@ -26,9 +28,17 @@ export type Variante = {
 // id es la variante o subvariante (vacío en un producto sin variantes), y varianteId su variante.
 type Opcion = { id?: number; varianteId?: number; clave: string; nombre: string; precio_centimos: number };
 
-// Lo que el cliente puede agregar al carrito, con su nombre y su precio: el producto si no
-// tiene variantes; si tiene, las variantes sin subvariantes y las subvariantes.
-export function opcionesDe(producto: Producto): Opcion[] {
+// Lo que el cliente puede agregar al carrito, con su nombre y su precio ya rebajado: el producto si
+// no tiene variantes; si tiene, las variantes sin subvariantes y las subvariantes. antes es el precio
+// sin el descuento, y descuento el que se aplicó, o null.
+export function opcionesDe(producto: Producto) {
+  return opcionesSinDescuento(producto).map((opcion) => {
+    const { precio, descuento } = conDescuento(opcion.precio_centimos, producto.descuentos);
+    return { ...opcion, antes: opcion.precio_centimos, precio_centimos: precio, descuento };
+  });
+}
+
+function opcionesSinDescuento(producto: Producto): Opcion[] {
   const variantes = producto.variantes.filter((variante) => !variante.variante_id);
   if (!variantes.length) {
     return [{ clave: claveDe(producto), nombre: producto.nombre, precio_centimos: producto.precio_centimos }];
@@ -112,12 +122,11 @@ function Tarjeta({ producto, onAgregar }: { producto: Producto; onAgregar: (clav
   // Lo que se agrega: la subvariante si la variante tiene, o la variante.
   const elegida = subvariantes.length ? subvarianteId : varianteId;
   // Precios de lo que todavía se puede agregar: las opciones que caben en lo elegido.
-  // Si no cuestan todas lo mismo, se muestra "Desde" y el más bajo.
+  // Si no cuestan todas lo mismo, se muestra "Desde" y el más bajo, ya rebajado.
   const posibles = opcionesDe(producto)
     .filter((opcion) => !varianteId || opcion.varianteId === varianteId)
-    .filter((opcion) => !subvarianteId || opcion.id === subvarianteId)
-    .map((opcion) => opcion.precio_centimos);
-  const precio = Math.min(...posibles);
+    .filter((opcion) => !subvarianteId || opcion.id === subvarianteId);
+  const mejor = posibles.reduce((uno, otro) => (otro.precio_centimos < uno.precio_centimos ? otro : uno));
 
   return (
     <article className="grid grid-cols-[6rem_1fr] gap-x-4 sm:flex sm:flex-col">
@@ -133,9 +142,20 @@ function Tarjeta({ producto, onAgregar }: { producto: Producto; onAgregar: (clav
       />
       <h2 className="font-semibold leading-snug wrap-anywhere sm:mt-3">{producto.nombre}</h2>
       <p className="mt-1 text-sm wrap-anywhere text-muted">{producto.descripcion}</p>
-      <p className="mt-auto pt-2 font-semibold tabular-nums">
-        {posibles.some((otro) => otro !== precio) && "Desde "}
-        {soles(precio)}
+      <p className="mt-auto flex flex-wrap items-baseline gap-x-2 pt-2 font-semibold tabular-nums">
+        {mejor.descuento && (
+          <s className="font-normal text-muted">
+            <span className="sr-only">Antes </span>
+            {soles(mejor.antes)}
+          </s>
+        )}
+        <span>
+          {posibles.some((otro) => otro.precio_centimos !== mejor.precio_centimos) && "Desde "}
+          {soles(mejor.precio_centimos)}
+        </span>
+        {mejor.descuento && (
+          <span className="rounded-md bg-ink px-1.5 text-xs text-white">{etiquetaDe(mejor.descuento)}</span>
+        )}
       </p>
       {variantes.length > 0 && (
         <div className="mt-3 flex flex-col gap-2">

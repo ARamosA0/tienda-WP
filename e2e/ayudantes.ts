@@ -147,3 +147,8 @@ export const perderRespuesta = (page: Page) =>
     },
     { times: 1 },
   );
+
+// El día de hoy en Lima, o tantos días antes o después, como "2026-12-17". Lima no cambia de hora
+// en el año: un día son siempre 24 horas.
+export const diaEnLima = (dias = 0) =>
+  new Date(Date.now() + dias * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Lima" });

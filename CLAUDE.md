@@ -66,7 +66,8 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 
 ### Descuentos
 
-- Por producto o por categoría. En porcentaje o monto fijo. Fecha de inicio y de fin opcionales.
+- Por producto o por categoría, uno cada uno. En porcentaje (entero, de 1 a 99) o monto fijo. Fechas de inicio y de fin opcionales: son días, en la hora de Lima, y los dos cuentan.
+- Un monto fijo igual o mayor que un precio no se aplica a ese precio.
 - Si un producto tiene un descuento propio y otros por sus categorías, se aplica solo el mayor.
 
 ### Stock

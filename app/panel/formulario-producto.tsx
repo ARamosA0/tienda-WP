@@ -4,11 +4,13 @@ import { useId, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { Producto } from "@/app/[tienda]/catalogo";
 import { Campo } from "@/components/campo";
+import { errorDeMonto } from "@/lib/descuento";
 import { errorDePrecio } from "@/lib/precio";
 import { direccionDeFoto, MENSAJE_NOMBRE } from "@/lib/producto";
 import { clienteSupabaseNavegador, sesionTerminada } from "@/lib/supabase/navegador";
 import { errorDeVariantes } from "@/lib/variantes";
 import { agregarProducto, editarProducto, recargar } from "./acciones";
+import { CamposDescuento, type DescuentoGuardado } from "./campos-descuento";
 import { EditorVariantes } from "./editor-variantes";
 import type { Categoria } from "./categorias";
 
@@ -27,7 +29,7 @@ export function FormularioProducto({
 }: {
   tiendaId: number;
   // Viene de la tabla del panel: con sus categorías, no con los ids del catálogo.
-  producto?: Omit<Producto, "categoria_ids"> & { categorias: Categoria[] };
+  producto?: Omit<Producto, "categoria_ids" | "descuentos"> & { categorias: Categoria[] } & DescuentoGuardado;
   categorias?: Categoria[];
 }) {
   const idTitulo = useId();
@@ -81,6 +83,8 @@ export function FormularioProducto({
     if (errorPrecio) return errorPrecio;
     const errorVariantes = errorDeVariantes(JSON.parse(String(formulario.get("variantes"))));
     if (errorVariantes) return errorVariantes;
+    const errorMonto = errorDeMonto(formulario);
+    if (errorMonto) return errorMonto;
 
     const foto = formulario.get("foto") as File;
     // Sin elegir una foto llega un archivo sin nombre. Solo pasa al editar: al agregar es obligatoria.
@@ -106,12 +110,16 @@ export function FormularioProducto({
       for (const campo of campos) {
         // Las variantes van en un campo oculto, que guarda en data-inicial cómo estaban.
         const cambio =
-          campo.type === "checkbox"
+          campo.type === "checkbox" || campo.type === "radio"
             ? campo.checked !== campo.defaultChecked
             : campo.value !== (campo.dataset.inicial ?? campo.defaultValue);
         if (cambio) cambiados.current.add(campo.name);
       }
-      // Después de mirarlos todos: las casillas de las categorías comparten el nombre.
+      // El tipo, el valor y las fechas del descuento van juntos: un valor solo no dice de qué descuento es.
+      if ([...cambiados.current].some((nombre) => nombre.startsWith("descuento"))) {
+        for (const campo of campos) if (campo.name.startsWith("descuento")) cambiados.current.add(campo.name);
+      }
+      // Después de mirarlos todos: las casillas de las categorías, y los radios del descuento, comparten el nombre.
       for (const campo of campos) if (!cambiados.current.has(campo.name)) formulario.delete(campo.name);
       if (!cambiados.current.size && !fotoSubida.current) return null;
       return editarProducto(producto.id, formulario);
@@ -188,6 +196,7 @@ export function FormularioProducto({
               placeholder="35.50"
               defaultValue={producto && (producto.precio_centimos / 100).toFixed(2)}
             />
+            <CamposDescuento guardado={producto} />
             {categorias.length > 0 && (
               // Empieza de nuevo si cambian las categorías guardadas del producto.
               <fieldset key={JSON.stringify(producto?.categorias)} className="flex flex-col gap-2">

@@ -52,7 +52,7 @@ async function Contenido({ searchParams }: { searchParams: SearchParams }) {
   // La regla de acceso solo deja ver las de la tienda del dueño. Van a la sección y al diálogo del producto.
   const { data: categorias, error: errorCategorias } = await supabase
     .from("categorias")
-    .select("id, nombre")
+    .select("id, nombre, descuento_porcentaje, descuento_centimos, descuento_desde, descuento_hasta")
     .order("nombre");
   if (errorCategorias) throw errorCategorias;
 

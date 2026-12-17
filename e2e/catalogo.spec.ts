@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { admin, borrarCuentasCreadas, crearCuenta, linkNuevo, whatsappNuevo } from "./ayudantes";
+import { admin, borrarCuentasCreadas, crearCuenta, diaEnLima, linkNuevo, whatsappNuevo } from "./ayudantes";
 
 // Una opción es solo su nombre, o su nombre y su precio. Una variante puede tener subvariantes.
 type OpcionDePrueba = string | { nombre: string; precio_centimos?: number };
@@ -9,7 +9,16 @@ const opcion = (opcion: OpcionDePrueba) => (typeof opcion === "string" ? { nombr
 // Crea una tienda con esos productos, sus variantes y sus categorías, para los datos que no tiene
 // tienda-demo. Devuelve su link.
 async function tiendaCon(
-  ...productos: { nombre: string; descripcion: string; variantes?: VarianteDePrueba[]; categorias?: string[] }[]
+  ...productos: {
+    nombre: string;
+    descripcion: string;
+    variantes?: VarianteDePrueba[];
+    categorias?: string[];
+    descuento_porcentaje?: number;
+    descuento_centimos?: number;
+    descuento_desde?: string;
+    descuento_hasta?: string;
+  }[]
 ) {
   const cuenta = await crearCuenta();
   const { data: tienda, error } = await admin
@@ -21,9 +30,13 @@ async function tiendaCon(
   const { data: guardados, error: errorProducto } = await admin
     .from("productos")
     .insert(
-      productos.map(({ nombre, descripcion }) => ({
+      productos.map(({ nombre, descripcion, descuento_porcentaje, descuento_centimos, descuento_desde, descuento_hasta }) => ({
         nombre,
         descripcion,
+        descuento_porcentaje,
+        descuento_centimos,
+        descuento_desde,
+        descuento_hasta,
         tienda_id: tienda.id,
         precio_centimos: 1234550,
         foto: "/demo/producto.svg",
@@ -695,4 +708,153 @@ test("una categoría sin productos activos no aparece en el catálogo, y una tie
   await page.goto(`/${await tiendaCon({ nombre: "Llavero", descripcion: "" })}`);
   await expect(page.getByRole("heading", { name: "Llavero" })).toBeVisible();
   await expect(filtro).toHaveCount(0);
+});
+
+test("un producto con 25 % de descuento muestra el precio anterior tachado, el nuevo y '-25%'", async ({ page }) => {
+  await page.goto(`/${await tiendaCon({ nombre: "Polo", descripcion: "", descuento_porcentaje: 25 })}`);
+
+  const polo = page.getByRole("article").filter({ hasText: "Polo" });
+  await expect(polo.getByText("S/ 12345.50")).toHaveCSS("text-decoration-line", "line-through");
+  // S/ 12345.50 menos 25 % son S/ 9259.125, y el medio céntimo sube.
+  await expect(polo.getByText("S/ 9259.13")).toBeVisible();
+  await expect(polo.getByText("-25%")).toBeVisible();
+});
+
+test("un descuento de S/ 10.00 baja también el precio de cada variante y subvariante, con '-S/ 10.00'", async ({
+  page,
+}) => {
+  const link = await tiendaCon({
+    nombre: "Polo",
+    descripcion: "",
+    descuento_centimos: 1000,
+    variantes: [
+      // Rojo L cuesta lo que Rojo, y Azul lo que el producto: S/ 12345.50.
+      { nombre: "Rojo", precio_centimos: 3500, subvariantes: [{ nombre: "M", precio_centimos: 4000 }, "L"] },
+      "Azul",
+    ],
+  });
+  await page.goto(`/${link}`);
+  const polo = page.getByRole("article").filter({ hasText: "Polo" });
+  const elegir = (nombre: string) => polo.getByRole("radio", { name: nombre, exact: true }).check();
+  const tachado = (precio: string) =>
+    expect(polo.getByText(precio)).toHaveCSS("text-decoration-line", "line-through");
+
+  // Sin elegir, el más bajo es Rojo L.
+  await tachado("S/ 35.00");
+  await expect(polo.getByText("Desde S/ 25.00")).toBeVisible();
+  await expect(polo.getByText("-S/ 10.00")).toBeVisible();
+  await elegir("Rojo");
+  await elegir("M");
+  await tachado("S/ 40.00");
+  await expect(polo.getByText("S/ 30.00")).toBeVisible();
+  await elegir("Azul");
+  await tachado("S/ 12345.50");
+  await expect(polo.getByText("S/ 12335.50")).toBeVisible();
+});
+
+test("un descuento vale desde su día de inicio hasta su día de fin, los dos incluidos, en la hora de Lima", async ({
+  page,
+}) => {
+  const conDescuento = (nombre: string, fechas: { descuento_desde?: string; descuento_hasta?: string }) => ({
+    nombre,
+    descripcion: "",
+    descuento_porcentaje: 25,
+    ...fechas,
+  });
+  const link = await tiendaCon(
+    conDescuento("Empieza hoy", { descuento_desde: diaEnLima() }),
+    conDescuento("Termina hoy", { descuento_hasta: diaEnLima() }),
+    conDescuento("Empieza mañana", { descuento_desde: diaEnLima(1) }),
+    conDescuento("Terminó ayer", { descuento_hasta: diaEnLima(-1) }),
+  );
+  await page.goto(`/${link}`);
+  const tarjeta = (nombre: string) => page.getByRole("article").filter({ hasText: nombre });
+
+  for (const nombre of ["Empieza hoy", "Termina hoy"]) {
+    await expect(tarjeta(nombre).getByText("-25%")).toBeVisible();
+  }
+  for (const nombre of ["Empieza mañana", "Terminó ayer"]) {
+    await expect(tarjeta(nombre).getByText("S/ 12345.50")).toBeVisible();
+    await expect(tarjeta(nombre).getByText("-25%")).toHaveCount(0);
+  }
+});
+
+test("los descuentos de las categorías se ven en sus productos: en cada precio, solo el mayor entre el propio y los de sus categorías, y un monto fijo igual o mayor que un precio no lo baja", async ({
+  page,
+}) => {
+  const link = await tiendaCon(
+    { nombre: "Polo", descripcion: "", categorias: ["Ofertas", "Pasada"] },
+    { nombre: "Gorra", descripcion: "", descuento_porcentaje: 20, categorias: ["Ofertas", "Remate"] },
+    { nombre: "Taza", descripcion: "", descuento_porcentaje: 30, categorias: ["Remate"] },
+    {
+      nombre: "Llavero",
+      descripcion: "",
+      categorias: ["Fijo"],
+      variantes: [
+        { nombre: "Chico", precio_centimos: 500 },
+        { nombre: "Grande", precio_centimos: 4000 },
+      ],
+    },
+  );
+  const { data: tienda, error } = await admin.from("tiendas").select("id").eq("slug", link).single();
+  if (error) throw error;
+  for (const [nombre, descuento] of Object.entries({
+    Ofertas: { descuento_porcentaje: 10 },
+    Remate: { descuento_porcentaje: 25 },
+    Fijo: { descuento_centimos: 1000 },
+    // Terminó ayer: no cuenta.
+    Pasada: { descuento_porcentaje: 50, descuento_hasta: diaEnLima(-1) },
+  })) {
+    const { error } = await admin.from("categorias").update(descuento).eq("tienda_id", tienda.id).eq("nombre", nombre);
+    if (error) throw error;
+  }
+  await page.goto(`/${link}`);
+  const tarjeta = (nombre: string) => page.getByRole("article").filter({ hasText: nombre });
+
+  // Los productos cuestan S/ 12345.50. Polo: el 10 % de Ofertas.
+  await expect(tarjeta("Polo").getByText("S/ 11110.95")).toBeVisible();
+  await expect(tarjeta("Polo").getByText("-10%")).toBeVisible();
+  // Gorra: el 25 % de Remate le gana a su 20 % y al 10 % de Ofertas. S/ 9259.125 sube a S/ 9259.13.
+  await expect(tarjeta("Gorra").getByText("S/ 9259.13")).toBeVisible();
+  await expect(tarjeta("Gorra").getByText("-25%")).toBeVisible();
+  // Taza: su 30 % le gana al 25 % de Remate.
+  await expect(tarjeta("Taza").getByText("S/ 8641.85")).toBeVisible();
+  await expect(tarjeta("Taza").getByText("-30%")).toBeVisible();
+  // Llavero: S/ 10.00 baja el Grande, pero no el Chico, que cuesta S/ 5.00.
+  const llavero = tarjeta("Llavero");
+  await expect(llavero.getByText("Desde S/ 5.00")).toHaveCSS("text-decoration-line", "none");
+  await llavero.getByRole("radio", { name: "Grande" }).check();
+  await expect(llavero.getByText("S/ 40.00")).toHaveCSS("text-decoration-line", "line-through");
+  await expect(llavero.getByText("S/ 30.00")).toBeVisible();
+  await expect(llavero.getByText("-S/ 10.00")).toBeVisible();
+  await llavero.getByRole("radio", { name: "Chico" }).check();
+  await expect(llavero.getByText("S/ 5.00")).toHaveCSS("text-decoration-line", "none");
+  await expect(llavero.getByText("-S/")).toHaveCount(0);
+});
+
+test("el carrito y el mensaje de WhatsApp usan los precios rebajados, en cada línea y en el total", async ({
+  page,
+}) => {
+  const link = await tiendaCon(
+    { nombre: "Polo", descripcion: "", descuento_porcentaje: 25 },
+    { nombre: "Gorra", descripcion: "", descuento_centimos: 1000, variantes: [{ nombre: "Roja", precio_centimos: 3000 }] },
+  );
+  await page.goto(`/${link}`);
+  const polo = page.getByRole("article").filter({ hasText: "Polo" });
+  await polo.getByRole("button", { name: "Agregar" }).click();
+  await polo.getByRole("button", { name: "Agregar" }).click();
+  const gorra = page.getByRole("article").filter({ hasText: "Gorra" });
+  await gorra.getByRole("radio", { name: "Roja" }).check();
+  await gorra.getByRole("button", { name: "Agregar" }).click();
+
+  // Polo: S/ 12345.50 menos 25 % son S/ 9259.13, y 2 son S/ 18518.26. Gorra Roja: S/ 30.00 menos S/ 10.00.
+  const carrito = page.getByRole("region", { name: "Carrito" });
+  await expect(carrito.getByRole("listitem").filter({ hasText: "Polo" })).toContainText("Subtotal: S/ 18518.26");
+  await expect(carrito.getByRole("listitem").filter({ hasText: "Gorra (Roja)" })).toContainText("Subtotal: S/ 20.00");
+  await expect(carrito.getByText("S/ 18538.26")).toBeVisible();
+  const enlace = page.getByRole("link", { name: "Enviar pedido por WhatsApp" });
+  const url = new URL((await enlace.getAttribute("href"))!);
+  expect(url.searchParams.get("text")).toBe(
+    "Hola, quiero hacer este pedido:\n- 2 x Polo: S/ 18518.26\n- 1 x Gorra (Roja): S/ 20.00\nTotal: S/ 18538.26",
+  );
 });
