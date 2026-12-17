@@ -831,3 +831,30 @@ test("los descuentos de las categorías se ven en sus productos: en cada precio,
   await expect(llavero.getByText("S/ 5.00")).toHaveCSS("text-decoration-line", "none");
   await expect(llavero.getByText("-S/")).toHaveCount(0);
 });
+
+test("el carrito y el mensaje de WhatsApp usan los precios rebajados, en cada línea y en el total", async ({
+  page,
+}) => {
+  const link = await tiendaCon(
+    { nombre: "Polo", descripcion: "", descuento_porcentaje: 25 },
+    { nombre: "Gorra", descripcion: "", descuento_centimos: 1000, variantes: [{ nombre: "Roja", precio_centimos: 3000 }] },
+  );
+  await page.goto(`/${link}`);
+  const polo = page.getByRole("article").filter({ hasText: "Polo" });
+  await polo.getByRole("button", { name: "Agregar" }).click();
+  await polo.getByRole("button", { name: "Agregar" }).click();
+  const gorra = page.getByRole("article").filter({ hasText: "Gorra" });
+  await gorra.getByRole("radio", { name: "Roja" }).check();
+  await gorra.getByRole("button", { name: "Agregar" }).click();
+
+  // Polo: S/ 12345.50 menos 25 % son S/ 9259.13, y 2 son S/ 18518.26. Gorra Roja: S/ 30.00 menos S/ 10.00.
+  const carrito = page.getByRole("region", { name: "Carrito" });
+  await expect(carrito.getByRole("listitem").filter({ hasText: "Polo" })).toContainText("Subtotal: S/ 18518.26");
+  await expect(carrito.getByRole("listitem").filter({ hasText: "Gorra (Roja)" })).toContainText("Subtotal: S/ 20.00");
+  await expect(carrito.getByText("S/ 18538.26")).toBeVisible();
+  const enlace = page.getByRole("link", { name: "Enviar pedido por WhatsApp" });
+  const url = new URL((await enlace.getAttribute("href"))!);
+  expect(url.searchParams.get("text")).toBe(
+    "Hola, quiero hacer este pedido:\n- 2 x Polo: S/ 18518.26\n- 1 x Gorra (Roja): S/ 20.00\nTotal: S/ 18538.26",
+  );
+});

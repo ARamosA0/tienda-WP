@@ -1,4 +1,5 @@
 import { Campo } from "@/components/campo";
+import { etiquetaDe } from "@/lib/descuento";
 
 // El descuento propio de un producto o de una categoría, como en la base: porcentaje o monto, y las
 // fechas como "2026-12-17".
@@ -82,5 +83,35 @@ export function CamposDescuento({ guardado }: { guardado?: DescuentoGuardado }) 
         />
       </div>
     </fieldset>
+  );
+}
+
+// Las fechas son días ("2026-01-05"): en UTC, para que no se corran al día anterior.
+const dia = new Intl.DateTimeFormat("es-PE", { dateStyle: "medium", timeZone: "UTC" });
+
+// "Descuento: -25%, del 5 ene. 2026 al 10 ene. 2099", y un aviso si hoy (en Lima) no vale.
+// Nada si no tiene descuento.
+export function LineaDescuento({ guardado }: { guardado: DescuentoGuardado }) {
+  const { descuento_porcentaje: porcentaje, descuento_centimos: centimos, descuento_desde: desde, descuento_hasta: hasta } =
+    guardado;
+  if (!porcentaje && !centimos) return null;
+  const formato = (fecha: string) => dia.format(new Date(fecha));
+  const fechas =
+    desde && hasta
+      ? `, del ${formato(desde)} al ${formato(hasta)}`
+      : desde
+        ? `, desde el ${formato(desde)}`
+        : hasta
+          ? `, hasta el ${formato(hasta)}`
+          : "";
+  // Las fechas como "2026-12-17" se comparan bien como texto.
+  const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" });
+  const vigente = (!desde || desde <= hoy) && (!hasta || hoy <= hasta);
+  return (
+    <span className="block text-sm font-normal text-muted">
+      Descuento: {etiquetaDe({ porcentaje, centimos })}
+      {fechas}
+      {!vigente && <span className="text-red-700"> · No vigente hoy</span>}
+    </span>
   );
 }

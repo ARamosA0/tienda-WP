@@ -28,9 +28,17 @@ export type Variante = {
 // id es la variante o subvariante (vacío en un producto sin variantes), y varianteId su variante.
 type Opcion = { id?: number; varianteId?: number; clave: string; nombre: string; precio_centimos: number };
 
-// Lo que el cliente puede agregar al carrito, con su nombre y su precio: el producto si no
-// tiene variantes; si tiene, las variantes sin subvariantes y las subvariantes.
-export function opcionesDe(producto: Producto): Opcion[] {
+// Lo que el cliente puede agregar al carrito, con su nombre y su precio ya rebajado: el producto si
+// no tiene variantes; si tiene, las variantes sin subvariantes y las subvariantes. antes es el precio
+// sin el descuento, y descuento el que se aplicó, o null.
+export function opcionesDe(producto: Producto) {
+  return opcionesSinDescuento(producto).map((opcion) => {
+    const { precio, descuento } = conDescuento(opcion.precio_centimos, producto.descuentos);
+    return { ...opcion, antes: opcion.precio_centimos, precio_centimos: precio, descuento };
+  });
+}
+
+function opcionesSinDescuento(producto: Producto): Opcion[] {
   const variantes = producto.variantes.filter((variante) => !variante.variante_id);
   if (!variantes.length) {
     return [{ clave: claveDe(producto), nombre: producto.nombre, precio_centimos: producto.precio_centimos }];
@@ -117,9 +125,8 @@ function Tarjeta({ producto, onAgregar }: { producto: Producto; onAgregar: (clav
   // Si no cuestan todas lo mismo, se muestra "Desde" y el más bajo, ya rebajado.
   const posibles = opcionesDe(producto)
     .filter((opcion) => !varianteId || opcion.varianteId === varianteId)
-    .filter((opcion) => !subvarianteId || opcion.id === subvarianteId)
-    .map((opcion) => ({ antes: opcion.precio_centimos, ...conDescuento(opcion.precio_centimos, producto.descuentos) }));
-  const mejor = posibles.reduce((uno, otro) => (otro.precio < uno.precio ? otro : uno));
+    .filter((opcion) => !subvarianteId || opcion.id === subvarianteId);
+  const mejor = posibles.reduce((uno, otro) => (otro.precio_centimos < uno.precio_centimos ? otro : uno));
 
   return (
     <article className="grid grid-cols-[6rem_1fr] gap-x-4 sm:flex sm:flex-col">
@@ -143,8 +150,8 @@ function Tarjeta({ producto, onAgregar }: { producto: Producto; onAgregar: (clav
           </s>
         )}
         <span>
-          {posibles.some((otro) => otro.precio !== mejor.precio) && "Desde "}
-          {soles(mejor.precio)}
+          {posibles.some((otro) => otro.precio_centimos !== mejor.precio_centimos) && "Desde "}
+          {soles(mejor.precio_centimos)}
         </span>
         {mejor.descuento && (
           <span className="rounded-md bg-ink px-1.5 text-xs text-white">{etiquetaDe(mejor.descuento)}</span>
