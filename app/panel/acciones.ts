@@ -7,6 +7,11 @@ import { MENSAJE_NOMBRE } from "@/lib/producto";
 import { clienteSupabase } from "@/lib/supabase/server";
 import { MENSAJE_NOMBRE_VARIANTE, sinVacias, type OpcionEscrita, type VarianteEscrita } from "@/lib/variantes";
 
+// Los descuentos de productos y de categorías tienen las mismas reglas.
+const MENSAJE_PORCENTAJE = "El porcentaje de descuento debe ser un número entero entre 1 y 99.";
+const MENSAJE_MONTO = "El monto de descuento debe ser mayor a 0, con hasta 2 decimales.";
+const MENSAJE_FECHAS = "El descuento no puede terminar antes de empezar. Revisa las fechas.";
+
 // Restricciones de la base de datos (supabase/migrations) y el mensaje que ve el dueño.
 const mensajes: Record<string, string> = {
   tiendas_slug_key: "Ese link ya está en uso.",
@@ -18,6 +23,12 @@ const mensajes: Record<string, string> = {
   tiendas_dueno_id_key: "Ya tienes una tienda. Recarga la página para verla.",
   productos_nombre_no_vacio: MENSAJE_NOMBRE,
   productos_precio_positivo: MENSAJE_PRECIO,
+  productos_descuento_porcentaje_valido: MENSAJE_PORCENTAJE,
+  productos_descuento_monto_positivo: MENSAJE_MONTO,
+  productos_descuento_fechas_en_orden: MENSAJE_FECHAS,
+  categorias_descuento_porcentaje_valido: MENSAJE_PORCENTAJE,
+  categorias_descuento_monto_positivo: MENSAJE_MONTO,
+  categorias_descuento_fechas_en_orden: MENSAJE_FECHAS,
   variantes_nombre_no_vacio: MENSAJE_NOMBRE_VARIANTE,
   variantes_nombre_unico: "Hay dos variantes o subvariantes con el mismo nombre en el mismo nivel.",
   variantes_precio_positivo: MENSAJE_PRECIO,
@@ -66,19 +77,30 @@ export async function crearTienda(_estado: unknown, formulario: FormData) {
 function datosDelProducto(formulario: FormData) {
   const texto = (campo: string) => formulario.get(campo)?.toString();
   const precio = texto("precio");
-  // "descuento" es lo que eligió: "" (sin descuento), "porcentaje" o "monto". La otra columna queda en null.
-  const descuento = texto("descuento");
   return {
     nombre: texto("nombre")?.trim(),
     descripcion: texto("descripcion"),
     precio_centimos: precio === undefined ? undefined : precioEnCentimos(precio),
-    ...(descuento !== undefined && {
-      descuento_porcentaje: descuento === "porcentaje" ? Number(texto("descuento_porcentaje")) : null,
-      descuento_centimos: descuento === "monto" ? precioEnCentimos(texto("descuento_monto") ?? "") : null,
-      // Sin descuento no hay fechas. Una fecha vacía es que no tiene.
-      descuento_desde: (descuento && texto("descuento_desde")) || null,
-      descuento_hasta: (descuento && texto("descuento_hasta")) || null,
-    }),
+    ...datosDelDescuento(formulario),
+  };
+}
+
+// El descuento de los campos de CamposDescuento, como sus columnas. Nada si no llegó: al editar un
+// producto no llega si no cambió.
+function datosDelDescuento(formulario: FormData) {
+  const texto = (campo: string) => formulario.get(campo)?.toString();
+  // "descuento" es lo que eligió: "" (sin descuento), "porcentaje" o "monto". La otra columna queda en null.
+  const descuento = texto("descuento");
+  if (descuento === undefined) return {};
+  // Lo que no es un entero de hasta 2 cifras, o un monto con hasta 2 decimales, va como 0: lo rechaza
+  // la regla de la base, con su mensaje.
+  const porcentaje = texto("descuento_porcentaje")?.trim() ?? "";
+  return {
+    descuento_porcentaje: descuento === "porcentaje" ? (/^\d{1,2}$/.test(porcentaje) ? Number(porcentaje) : 0) : null,
+    descuento_centimos: descuento === "monto" ? (precioEnCentimos(texto("descuento_monto") ?? "") ?? 0) : null,
+    // Sin descuento no hay fechas. Una fecha vacía es que no tiene.
+    descuento_desde: (descuento && texto("descuento_desde")) || null,
+    descuento_hasta: (descuento && texto("descuento_hasta")) || null,
   };
 }
 
@@ -202,6 +224,16 @@ export async function renombrarCategoria(id: number, formulario: FormData) {
   // La regla de acceso solo deja renombrar las categorías de la tienda del dueño.
   const { error } = await supabase.from("categorias").update({ nombre: nombre.trim() }).eq("id", id);
   if (error) return { mensaje: mensajeDe(error), nombre };
+  refresh();
+  return null;
+}
+
+// Devuelve el mensaje de error que ve el dueño, o null si guardó el descuento de la categoría.
+export async function descuentoDeCategoria(id: number, formulario: FormData) {
+  const supabase = await clienteSupabase();
+  // La regla de acceso solo deja cambiar las categorías de la tienda del dueño.
+  const { error } = await supabase.from("categorias").update(datosDelDescuento(formulario)).eq("id", id);
+  if (error) return mensajeDe(error);
   refresh();
   return null;
 }

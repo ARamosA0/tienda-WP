@@ -778,3 +778,56 @@ test("un descuento vale desde su día de inicio hasta su día de fin, los dos in
     await expect(tarjeta(nombre).getByText("-25%")).toHaveCount(0);
   }
 });
+
+test("los descuentos de las categorías se ven en sus productos: en cada precio, solo el mayor entre el propio y los de sus categorías, y un monto fijo igual o mayor que un precio no lo baja", async ({
+  page,
+}) => {
+  const link = await tiendaCon(
+    { nombre: "Polo", descripcion: "", categorias: ["Ofertas", "Pasada"] },
+    { nombre: "Gorra", descripcion: "", descuento_porcentaje: 20, categorias: ["Ofertas", "Remate"] },
+    { nombre: "Taza", descripcion: "", descuento_porcentaje: 30, categorias: ["Remate"] },
+    {
+      nombre: "Llavero",
+      descripcion: "",
+      categorias: ["Fijo"],
+      variantes: [
+        { nombre: "Chico", precio_centimos: 500 },
+        { nombre: "Grande", precio_centimos: 4000 },
+      ],
+    },
+  );
+  const { data: tienda, error } = await admin.from("tiendas").select("id").eq("slug", link).single();
+  if (error) throw error;
+  for (const [nombre, descuento] of Object.entries({
+    Ofertas: { descuento_porcentaje: 10 },
+    Remate: { descuento_porcentaje: 25 },
+    Fijo: { descuento_centimos: 1000 },
+    // Terminó ayer: no cuenta.
+    Pasada: { descuento_porcentaje: 50, descuento_hasta: diaEnLima(-1) },
+  })) {
+    const { error } = await admin.from("categorias").update(descuento).eq("tienda_id", tienda.id).eq("nombre", nombre);
+    if (error) throw error;
+  }
+  await page.goto(`/${link}`);
+  const tarjeta = (nombre: string) => page.getByRole("article").filter({ hasText: nombre });
+
+  // Los productos cuestan S/ 12345.50. Polo: el 10 % de Ofertas.
+  await expect(tarjeta("Polo").getByText("S/ 11110.95")).toBeVisible();
+  await expect(tarjeta("Polo").getByText("-10%")).toBeVisible();
+  // Gorra: el 25 % de Remate le gana a su 20 % y al 10 % de Ofertas. S/ 9259.125 sube a S/ 9259.13.
+  await expect(tarjeta("Gorra").getByText("S/ 9259.13")).toBeVisible();
+  await expect(tarjeta("Gorra").getByText("-25%")).toBeVisible();
+  // Taza: su 30 % le gana al 25 % de Remate.
+  await expect(tarjeta("Taza").getByText("S/ 8641.85")).toBeVisible();
+  await expect(tarjeta("Taza").getByText("-30%")).toBeVisible();
+  // Llavero: S/ 10.00 baja el Grande, pero no el Chico, que cuesta S/ 5.00.
+  const llavero = tarjeta("Llavero");
+  await expect(llavero.getByText("Desde S/ 5.00")).toHaveCSS("text-decoration-line", "none");
+  await llavero.getByRole("radio", { name: "Grande" }).check();
+  await expect(llavero.getByText("S/ 40.00")).toHaveCSS("text-decoration-line", "line-through");
+  await expect(llavero.getByText("S/ 30.00")).toBeVisible();
+  await expect(llavero.getByText("-S/ 10.00")).toBeVisible();
+  await llavero.getByRole("radio", { name: "Chico" }).check();
+  await expect(llavero.getByText("S/ 5.00")).toHaveCSS("text-decoration-line", "none");
+  await expect(llavero.getByText("-S/")).toHaveCount(0);
+});

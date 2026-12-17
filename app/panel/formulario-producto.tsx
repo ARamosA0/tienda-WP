@@ -9,6 +9,7 @@ import { direccionDeFoto, MENSAJE_NOMBRE } from "@/lib/producto";
 import { clienteSupabaseNavegador, sesionTerminada } from "@/lib/supabase/navegador";
 import { errorDeVariantes } from "@/lib/variantes";
 import { agregarProducto, editarProducto, recargar } from "./acciones";
+import { CamposDescuento, type DescuentoGuardado } from "./campos-descuento";
 import { EditorVariantes } from "./editor-variantes";
 import type { Categoria } from "./categorias";
 
@@ -27,7 +28,7 @@ export function FormularioProducto({
 }: {
   tiendaId: number;
   // Viene de la tabla del panel: con sus categorías, no con los ids del catálogo.
-  producto?: Omit<Producto, "categoria_ids" | "descuentos"> & { categorias: Categoria[] };
+  producto?: Omit<Producto, "categoria_ids" | "descuentos"> & { categorias: Categoria[] } & DescuentoGuardado;
   categorias?: Categoria[];
 }) {
   const idTitulo = useId();
@@ -111,6 +112,10 @@ export function FormularioProducto({
             : campo.value !== (campo.dataset.inicial ?? campo.defaultValue);
         if (cambio) cambiados.current.add(campo.name);
       }
+      // El tipo, el valor y las fechas del descuento van juntos: un valor solo no dice de qué descuento es.
+      if ([...cambiados.current].some((nombre) => nombre.startsWith("descuento"))) {
+        for (const campo of campos) if (campo.name.startsWith("descuento")) cambiados.current.add(campo.name);
+      }
       // Después de mirarlos todos: las casillas de las categorías, y los radios del descuento, comparten el nombre.
       for (const campo of campos) if (!cambiados.current.has(campo.name)) formulario.delete(campo.name);
       if (!cambiados.current.size && !fotoSubida.current) return null;
@@ -188,47 +193,7 @@ export function FormularioProducto({
               placeholder="35.50"
               defaultValue={producto && (producto.precio_centimos / 100).toFixed(2)}
             />
-            {/* group: el campo del porcentaje o del monto se ve solo con el suyo elegido. */}
-            <fieldset className="group flex flex-col gap-3">
-              <legend className="mb-1.5 text-sm font-medium">Descuento (opcional)</legend>
-              <div className="flex flex-wrap gap-2">
-                {[
-                  ["", "Sin descuento"],
-                  ["porcentaje", "Porcentaje"],
-                  ["monto", "Monto fijo"],
-                ].map(([valor, nombre]) => (
-                  <label
-                    key={valor}
-                    className="relative flex min-h-11 items-center rounded-lg border border-line px-3 py-2 text-sm has-checked:border-ink has-checked:bg-ink has-checked:text-white has-focus-visible:outline-2"
-                  >
-                    <input
-                      type="radio"
-                      name="descuento"
-                      value={valor}
-                      defaultChecked={!valor}
-                      className="absolute inset-0 cursor-pointer appearance-none rounded-lg"
-                    />
-                    {nombre}
-                  </label>
-                ))}
-              </div>
-              <div className="hidden group-has-[[value=porcentaje]:checked]:block">
-                <Campo etiqueta="Porcentaje de descuento" name="descuento_porcentaje" inputMode="numeric" placeholder="25" />
-              </div>
-              <div className="hidden group-has-[[value=monto]:checked]:block">
-                <Campo
-                  etiqueta="Monto de descuento"
-                  prefijo="S/"
-                  name="descuento_monto"
-                  inputMode="decimal"
-                  placeholder="10.00"
-                />
-              </div>
-              <div className="hidden gap-3 group-has-[[value=porcentaje]:checked]:grid group-has-[[value=monto]:checked]:grid sm:grid-cols-2">
-                <Campo etiqueta="Desde (opcional)" name="descuento_desde" type="date" />
-                <Campo etiqueta="Hasta (opcional)" name="descuento_hasta" type="date" />
-              </div>
-            </fieldset>
+            <CamposDescuento guardado={producto} />
             {categorias.length > 0 && (
               // Empieza de nuevo si cambian las categorías guardadas del producto.
               <fieldset key={JSON.stringify(producto?.categorias)} className="flex flex-col gap-2">

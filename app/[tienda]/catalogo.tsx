@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { conDescuento, type Descuento } from "@/lib/descuento";
+import { conDescuento, etiquetaDe, type Descuento } from "@/lib/descuento";
 import { soles } from "@/lib/precio";
 import { direccionDeFoto } from "@/lib/producto";
 
@@ -147,9 +147,7 @@ function Tarjeta({ producto, onAgregar }: { producto: Producto; onAgregar: (clav
           {soles(mejor.precio)}
         </span>
         {mejor.descuento && (
-          <span className="rounded-md bg-ink px-1.5 text-xs text-white">
-            -{mejor.descuento.porcentaje ? `${mejor.descuento.porcentaje}%` : soles(mejor.descuento.centimos!)}
-          </span>
+          <span className="rounded-md bg-ink px-1.5 text-xs text-white">{etiquetaDe(mejor.descuento)}</span>
         )}
       </p>
       {variantes.length > 0 && (

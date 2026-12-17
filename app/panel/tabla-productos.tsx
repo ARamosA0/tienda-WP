@@ -78,7 +78,7 @@ export async function TablaProductos({
   // La regla de acceso solo deja ver los productos de la tienda del dueño.
   let consulta = supabase
     .from("productos")
-    .select("id, tienda_id, nombre, descripcion, precio_centimos, foto, creado_en, activo, variantes(id, nombre, variante_id, precio_centimos, descripcion), categorias(id, nombre)", {
+    .select("id, tienda_id, nombre, descripcion, precio_centimos, foto, creado_en, activo, descuento_porcentaje, descuento_centimos, descuento_desde, descuento_hasta, variantes(id, nombre, variante_id, precio_centimos, descripcion), categorias(id, nombre)", {
       count: "exact",
     })
     .order("orden", { referencedTable: "variantes" })
