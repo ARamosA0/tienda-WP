@@ -4,6 +4,8 @@ import { refresh, revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { MENSAJE_PRECIO, precioEnCentimos } from "@/lib/precio";
 import { MENSAJE_NOMBRE } from "@/lib/producto";
+import { numeroDeLaCuenta, pedirSincronizacion, suscribirAvisos, tokenDelRegistro } from "@/lib/meta";
+import { clienteAdmin } from "@/lib/supabase/admin";
 import { clienteSupabase } from "@/lib/supabase/server";
 import { MENSAJE_NOMBRE_VARIANTE, sinVacias, type OpcionEscrita, type VarianteEscrita } from "@/lib/variantes";
 
@@ -283,4 +285,48 @@ export async function recargar() {
   const { data } = await supabase.auth.getClaims();
   // Sin sesión, la página no puede leer la tienda y mostraría "Algo salió mal".
   if (data) refresh();
+}
+
+// Al terminar el registro de Meta: conecta el número de la app WhatsApp Business del dueño a su tienda.
+// La tienda es la de la sesión, nunca una que mande el navegador. Devuelve el mensaje de error, o null.
+export async function conectarWhatsapp(codigo: string, wabaId: string) {
+  // El id va en la dirección de la API de Meta: solo dígitos, como todos los ids de Meta.
+  if (typeof codigo !== "string" || typeof wabaId !== "string" || !/^\d+$/.test(wabaId)) {
+    throw new Error("El registro de Meta no mandó un código y una cuenta válidos.");
+  }
+  const supabase = await clienteSupabase();
+  // La regla de acceso solo deja ver la tienda del dueño con sesión.
+  const { data: tienda, error } = await supabase.from("tiendas").select("id").single();
+  if (error) throw error;
+
+  // Se guarda al final, cuando Meta hizo todo: si algo falla antes, no queda nada a medias, y el dueño
+  // vuelve a empezar (el código del registro vale una sola vez).
+  let token: string, numero: { id: string; display_phone_number: string };
+  try {
+    token = await tokenDelRegistro(codigo);
+    numero = await numeroDeLaCuenta(wabaId, token);
+    await suscribirAvisos(wabaId, token);
+    await pedirSincronizacion(numero.id, token, "smb_app_state_sync");
+    await pedirSincronizacion(numero.id, token, "history");
+  } catch (falla) {
+    console.error(falla);
+    return "Meta no pudo conectar tu WhatsApp. Vuelve a conectarlo desde el principio.";
+  }
+
+  const { error: errorAlGuardar } = await clienteAdmin().rpc("conectar_whatsapp", {
+    en_tienda: tienda.id,
+    waba_id: wabaId,
+    numero_id: numero.id,
+    // Meta lo muestra con espacios: "+51 987 654 321".
+    whatsapp: `+${numero.display_phone_number.replace(/\D/g, "")}`,
+    token,
+  });
+  if (errorAlGuardar) {
+    // El mensaje de la regla de formato es para el número que escribe el dueño: aquí lo eligió en Meta.
+    return errorAlGuardar.message.includes('"tiendas_whatsapp_formato"')
+      ? "Solo se pueden conectar números de Perú. Conecta el número de Perú que usas en tu app WhatsApp Business."
+      : mensajeDe(errorAlGuardar);
+  }
+  refresh();
+  return null;
 }

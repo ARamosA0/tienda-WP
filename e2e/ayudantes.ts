@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { expect, type Page } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 
@@ -84,7 +85,7 @@ export async function entrarComoDuenoConTienda(page: Page) {
   const { data: tienda, error } = await admin
     .from("tiendas")
     .insert({ slug: linkNuevo(), whatsapp: `+51${whatsappNuevo()}`, dueno_id: cuenta.id })
-    .select("id, slug")
+    .select("id, slug, whatsapp")
     .single();
   if (error) throw error;
 
@@ -93,7 +94,7 @@ export async function entrarComoDuenoConTienda(page: Page) {
   await page.getByLabel("Contraseña").fill(CLAVE);
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page).toHaveURL("/panel");
-  return tienda as { id: number; slug: string };
+  return tienda as { id: number; slug: string; whatsapp: string };
 }
 
 // Cuenta con la clave secreta, sin pasar por la app.
@@ -152,3 +153,97 @@ export const perderRespuesta = (page: Page) =>
 // en el año: un día son siempre 24 horas.
 export const diaEnLima = (dias = 0) =>
   new Date(Date.now() + dias * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Lima" });
+
+// Lo que hace el registro de Meta (Embedded Signup) al terminar: el evento que manda a la página y el
+// código para el servidor. Sin escenario, la ventana de Meta queda abierta.
+export type EscenarioDeMeta = { evento?: { event: string; data?: object }; codigo?: string } | null;
+
+// Reemplaza el SDK de Facebook por uno falso. window.fbInit y window.fbLogin guardan con qué se llamó.
+// Se puede llamar otra vez con otro escenario, para el siguiente intento en la misma página.
+export async function simularRegistroDeMeta(page: Page, escenario: EscenarioDeMeta = null) {
+  await page.evaluate((escenario) => {
+    (window as unknown as { escenarioDeMeta: EscenarioDeMeta }).escenarioDeMeta = escenario;
+  }, escenario);
+  await page.route("https://connect.facebook.net/**", (ruta) =>
+    ruta.fulfill({
+      contentType: "text/javascript",
+      body: `
+        window.FB = {
+          init(opciones) { window.fbInit = opciones; },
+          login(alTerminar, opciones) {
+            // El SDK de verdad no acepta funciones async.
+            if (alTerminar.constructor.name === "AsyncFunction") throw new Error("Expression is of type asyncfunction, not function");
+            window.fbLogin = opciones;
+            const escenario = window.escenarioDeMeta;
+            if (!escenario) return;
+            // Como el de verdad: primero llega el evento, desde facebook.com, y después la respuesta.
+            setTimeout(() => {
+              if (escenario.evento) {
+                const datos = JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", ...escenario.evento });
+                window.dispatchEvent(new MessageEvent("message", { origin: "https://www.facebook.com", data: datos }));
+              }
+              setTimeout(() => alTerminar(escenario.codigo
+                ? { status: "connected", authResponse: { code: escenario.codigo } }
+                : { status: "unknown", authResponse: null }));
+            });
+          },
+        };
+        window.fbAsyncInit?.();
+      `,
+    }),
+  );
+}
+
+export const llamadasAlSdk = (page: Page) =>
+  page.evaluate(() => {
+    const ventana = window as unknown as { fbInit: unknown; fbLogin: unknown };
+    return { init: ventana.fbInit, login: ventana.fbLogin };
+  });
+
+// Prepara el Meta falso (e2e/meta-falso.ts) para un registro: su código, la cuenta de WhatsApp Business
+// (waba), su número y, si se pide, la llamada que falla. telefono: como lo muestra Meta, "+51 987 654 321".
+export async function prepararMeta(escenario: { telefono: string; falla?: string }) {
+  const idDeMeta = () => String(1e14 + Math.floor(Math.random() * 9e14));
+  const meta = { codigo: `codigo-${crypto.randomUUID()}`, waba: idDeMeta(), numeroId: idDeMeta(), ...escenario };
+  const respuesta = await fetch(`${process.env.META_GRAPH_URL}/escenario`, {
+    method: "POST",
+    body: JSON.stringify(meta),
+  });
+  if (!respuesta.ok) throw new Error(`El Meta falso respondió ${respuesta.status}`);
+  return meta;
+}
+
+// Lo que recibió el Meta falso en un registro, en orden.
+export const llamadasAMeta = async (codigo: string) =>
+  (await fetch(`${process.env.META_GRAPH_URL}/llamadas?codigo=${codigo}`)).json();
+
+// El token guardado de una tienda. Vault no está en la API de Supabase, ni con la clave secreta: se lee
+// directo de la base local.
+export const tokenGuardado = (tiendaId: number) =>
+  execFileSync("psql", [
+    "-At",
+    "postgres://postgres:postgres@127.0.0.1:54322/postgres",
+    "-c",
+    `select s.decrypted_secret from vault.decrypted_secrets s
+     join public.conexiones_whatsapp c on c.token_id = s.id where c.tienda_id = ${Number(tiendaId)}`,
+  ])
+    .toString()
+    .trim();
+
+// Cuántos secretos de Vault guardan ese valor.
+export const secretosCon = (valor: string) =>
+  Number(
+    execFileSync("psql", [
+      "-At",
+      "postgres://postgres:postgres@127.0.0.1:54322/postgres",
+      "-v",
+      `valor=${valor}`,
+    ], {
+      // Por la entrada: psql no reemplaza :'valor' en -c.
+      input: "select count(*) from vault.decrypted_secrets where decrypted_secret = :'valor'",
+    }).toString(),
+  );
+
+// "+51987654321" como lo muestra Meta: "+51 987 654 321".
+export const comoLoMuestraMeta = (whatsapp: string) =>
+  `+51 ${whatsapp.slice(3, 6)} ${whatsapp.slice(6, 9)} ${whatsapp.slice(9)}`;

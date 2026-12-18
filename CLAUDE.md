@@ -37,6 +37,7 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 - Si `supabase start` pide una imagen `postgrest:v17.1` que no existe, mueve `supabase/.temp/rest-version`: es la versión de la nube, que no está publicada para local.
 - Los datos de ejemplo (`supabase/seed.sql`) son solo para local. No se cargan en la nube: sus teléfonos pueden ser de personas reales.
 - El registro y la entrada van del navegador directo a Supabase, no por el servidor: Supabase limita los intentos por dirección IP, y desde Vercel todos los dueños compartirían el mismo límite.
+- La clave secreta de Supabase solo se usa en el servidor, en `lib/supabase/admin.ts`, para lo que llega de Meta y para los tokens, y en las pruebas. El resto de la app usa la sesión del dueño y sus reglas de acceso.
 
 ## Decisiones caras de cambiar
 

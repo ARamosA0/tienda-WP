@@ -11,9 +11,16 @@ export default defineConfig({
     { name: "escritorio", use: { ...devices["Desktop Chrome"] } },
     { name: "movil", use: { ...devices["Pixel 7"] } },
   ],
-  webServer: {
-    command: "npm run dev",
-    url: "http://localhost:3000",
-    reuseExistingServer: true,
-  },
+  webServer: [
+    {
+      command: "npm run dev",
+      url: "http://localhost:3000",
+      reuseExistingServer: true,
+    },
+    {
+      command: "node e2e/meta-falso.ts",
+      url: `${process.env.META_GRAPH_URL}/salud`,
+      reuseExistingServer: true,
+    },
+  ],
 });

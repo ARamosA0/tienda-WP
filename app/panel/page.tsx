@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { clienteSupabase } from "@/lib/supabase/server";
 import { Categorias } from "./categorias";
+import { ConectarWhatsapp } from "./conectar-whatsapp";
 import { FormularioTienda } from "./formulario";
 import { FormularioProducto } from "./formulario-producto";
 import { TablaProductos, type SearchParams } from "./tabla-productos";
@@ -36,7 +37,7 @@ async function Contenido({ searchParams }: { searchParams: SearchParams }) {
   // La regla de acceso solo deja ver la tienda del dueño con sesión.
   const { data: tienda, error } = await supabase
     .from("tiendas")
-    .select("id, slug, whatsapp")
+    .select("id, slug, whatsapp, conexiones_whatsapp (estado)")
     .maybeSingle();
   if (error) throw error;
 
@@ -57,6 +58,9 @@ async function Contenido({ searchParams }: { searchParams: SearchParams }) {
   if (errorCategorias) throw errorCategorias;
 
   const host = (await headers()).get("host");
+  // Una conexión por tienda (tienda_id es su clave): PostgREST devuelve un objeto o null, no una lista.
+  const conexion = tienda.conexiones_whatsapp as unknown as { estado: string } | null;
+  const conectado = conexion?.estado === "conectado";
   return (
     <>
       <h1 className="text-2xl font-semibold">Tu tienda</h1>
@@ -71,7 +75,33 @@ async function Contenido({ searchParams }: { searchParams: SearchParams }) {
         </div>
         <div>
           <dt className="text-sm text-muted">WhatsApp</dt>
-          <dd className="mt-1 font-medium tabular-nums">{tienda.whatsapp}</dd>
+          <dd className="mt-1 flex flex-wrap items-center justify-between gap-2">
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="font-medium tabular-nums">{tienda.whatsapp}</span>
+              {conexion?.estado === "desconectado" && (
+                <span className="rounded-md bg-red-50 px-2 text-sm font-medium text-red-700">Desconectado</span>
+              )}
+            </span>
+            {conectado ? (
+              <span className="rounded-md bg-green-100 px-2 text-sm font-medium text-green-800">Conectado</span>
+            ) : (
+              <ConectarWhatsapp />
+            )}
+          </dd>
+          {conectado && (
+            <dd className="mt-2 text-sm text-muted">
+              Meta te cobra a ti los mensajes que envía tu tienda. Agrega un método de pago en{" "}
+              <a
+                href="https://business.facebook.com/wa/manage/home/"
+                target="_blank"
+                rel="noreferrer"
+                className="font-medium underline underline-offset-4"
+              >
+                WhatsApp Manager
+              </a>
+              .
+            </dd>
+          )}
         </div>
       </dl>
 
