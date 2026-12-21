@@ -22,3 +22,7 @@ export const fechaEnLima = (fecha: string) =>
     minute: "2-digit",
     hourCycle: "h23",
   }).format(new Date(fecha));
+
+// Lo que paga el cliente por el pedido: los productos, y el envío si se suma.
+export const totalAPagar = (pedido: { total_centimos: number; envio_centimos: number | null; envio_se_suma: boolean | null }) =>
+  pedido.total_centimos + (pedido.envio_se_suma ? (pedido.envio_centimos ?? 0) : 0);

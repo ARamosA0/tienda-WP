@@ -62,10 +62,16 @@ export const SINCRONIZACIONES = ["smb_app_state_sync", "history"] as const;
 export const pedirSincronizacion = (numeroId: string, token: string, tipo: (typeof SINCRONIZACIONES)[number]) =>
   llamar(`/${numeroId}/smb_app_data`, { token, cuerpo: { messaging_product: "whatsapp", sync_type: tipo } });
 
-// Un texto para un cliente, desde el número de la tienda. Meta solo lo entrega dentro de las 24 horas
-// desde el último mensaje del cliente. para: su número (to), o su id de usuario (recipient).
-export const enviarTexto = (numeroId: string, token: string, para: { to: string } | { recipient: string }, texto: string) =>
+// Un mensaje para un cliente, desde el número de la tienda: un texto ({ type: "text", text }) o con botones
+// ({ type: "interactive", interactive }). Meta solo lo entrega dentro de las 24 horas desde el último mensaje
+// del cliente. para: su número (to), o su id de usuario (recipient).
+export const enviarMensaje = (
+  numeroId: string,
+  token: string,
+  para: { to: string } | { recipient: string },
+  mensaje: { type: string; [campo: string]: unknown },
+) =>
   llamar(`/${numeroId}/messages`, {
     token,
-    cuerpo: { messaging_product: "whatsapp", recipient_type: "individual", ...para, type: "text", text: { body: texto } },
+    cuerpo: { messaging_product: "whatsapp", recipient_type: "individual", ...para, ...mensaje },
   });

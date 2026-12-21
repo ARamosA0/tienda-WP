@@ -2,7 +2,8 @@
 
 import { refresh, revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { MENSAJE_PRECIO, precioEnCentimos } from "@/lib/precio";
+import { TIPOS_DE_ENVIO } from "@/lib/envio";
+import { MAXIMO_CENTIMOS, MENSAJE_PRECIO, precioEnCentimos } from "@/lib/precio";
 import { MENSAJE_NOMBRE } from "@/lib/producto";
 import { numeroDeLaCuenta, pedirSincronizacion, SINCRONIZACIONES, suscribirAvisos, tokenDelRegistro } from "@/lib/meta";
 import { clienteAdmin } from "@/lib/supabase/admin";
@@ -38,6 +39,7 @@ const mensajes: Record<string, string> = {
   variantes_precio_positivo: MENSAJE_PRECIO,
   variantes_ya_no_existe: "Una variante ya no existe. Recarga la página para ver tu lista.",
   categorias_nombre_no_vacio: "Escribe el nombre de la categoría.",
+  envios_recojo_con_direccion: "Escribe la dirección donde se recoge, o deja de ofrecer el recojo.",
   categorias_nombre_unico: "Ya tienes una categoría con ese nombre.",
   // Se quitó en otra pestaña mientras el diálogo del producto estaba abierto.
   productos_categorias_categoria_de_la_tienda: "Una categoría ya no existe. Recarga la página para ver tu lista.",
@@ -278,6 +280,34 @@ export async function cambiarActivo(id: number, activo: boolean) {
   const { error } = await supabase.from("productos").update({ activo }).eq("id", id);
   if (error) throw error;
   refresh();
+}
+
+// Guarda los envíos que ofrece la tienda, todos juntos. Devuelve si se guardó, o el mensaje de error y lo
+// que escribió el dueño: React vacía el formulario al terminar.
+export async function guardarEnvio(_estado: unknown, formulario: FormData) {
+  const escrito = Object.fromEntries([...formulario].map(([nombre, valor]) => [nombre, String(valor)]));
+  const envios = [];
+  for (const { tipo, nombre } of TIPOS_DE_ENVIO) {
+    if (!escrito[`${tipo}_ofrece`]) continue;
+    // Vacío, es sin costo.
+    const texto = (escrito[`${tipo}_costo`] ?? "").trim();
+    const costo = texto ? precioEnCentimos(texto) : 0;
+    if (costo === null) return { mensaje: `El costo de ${nombre} debe ser un número con hasta 2 decimales.`, escrito };
+    if (costo > MAXIMO_CENTIMOS) return { mensaje: `El costo de ${nombre} es demasiado alto.`, escrito };
+    envios.push({ tipo, costo_centimos: costo, se_suma: Boolean(escrito[`${tipo}_se_suma`]), direccion: escrito[`${tipo}_direccion`] });
+  }
+  const supabase = await clienteSupabase();
+  const { error } = await supabase.rpc("guardar_envios", { envios });
+  if (error) {
+    // Sin sesión, Postgres responde que no hay permiso (42501).
+    const mensaje =
+      error.code === "42501"
+        ? "Tu sesión terminó. Entra otra vez en otra pestaña y vuelve a intentarlo aquí."
+        : mensajeDe(error);
+    return { mensaje, escrito };
+  }
+  refresh();
+  return { guardado: true };
 }
 
 export async function cambiarEstado(id: number, estado: string) {

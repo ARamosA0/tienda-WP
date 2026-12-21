@@ -2,9 +2,11 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import type { Envio } from "@/lib/envio";
 import { clienteSupabase } from "@/lib/supabase/server";
 import { Categorias } from "./categorias";
 import { ConectarWhatsapp, TerminarConexion } from "./conectar-whatsapp";
+import { FormularioEnvio } from "./formulario-envio";
 import { FormularioTienda } from "./formulario";
 import { FormularioProducto } from "./formulario-producto";
 import { TablaProductos, type SearchParams } from "./tabla-productos";
@@ -57,6 +59,11 @@ async function Contenido({ searchParams }: { searchParams: SearchParams }) {
     .select("id, nombre, descuento_porcentaje, descuento_centimos, descuento_desde, descuento_hasta")
     .order("nombre");
   if (errorCategorias) throw errorCategorias;
+
+  const { data: envios, error: errorEnvios } = await supabase
+    .from("envios")
+    .select("tipo, costo_centimos, se_suma, direccion");
+  if (errorEnvios) throw errorEnvios;
 
   const host = (await headers()).get("host");
   // Una conexión por tienda (tienda_id es su clave): PostgREST devuelve un objeto o null, no una lista.
@@ -121,6 +128,8 @@ async function Contenido({ searchParams }: { searchParams: SearchParams }) {
           )}
         </div>
       </dl>
+
+      <FormularioEnvio guardados={envios as Envio[]} />
 
       <Categorias tiendaId={tienda.id} categorias={categorias} />
 

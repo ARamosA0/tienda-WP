@@ -90,13 +90,17 @@ export async function entrarComoDuenoConTienda(page: Page) {
     .select("id, slug, whatsapp")
     .single();
   if (error) throw error;
+  await entrar(page, cuenta);
+  return tienda as { id: number; slug: string; whatsapp: string };
+}
 
+// Entra con esa cuenta y deja al dueño en su panel.
+export async function entrar(page: Page, cuenta: { email?: string }) {
   await page.goto("/entrar");
   await page.getByLabel("Correo").fill(cuenta.email!);
   await page.getByLabel("Contraseña").fill(CLAVE);
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page).toHaveURL("/panel");
-  return tienda as { id: number; slug: string; whatsapp: string };
 }
 
 // Cuenta con la clave secreta, sin pasar por la app.
@@ -125,19 +129,19 @@ export async function dosDuenos() {
     .select("id, dueno_id");
   if (error) throw error;
 
-  const comoDueno = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
-    { auth: { persistSession: false } },
-  );
-  const { error: errorAlEntrar } = await comoDueno.auth.signInWithPassword({
-    email: dueno.email!,
-    password: CLAVE,
-  });
-  if (errorAlEntrar) throw errorAlEntrar;
-
+  const comoDueno = await sesionDe(dueno);
   const idDe = (cuentaId: string): number => tiendas.find((t) => t.dueno_id === cuentaId)!.id;
-  return { comoDueno, suTienda: idDe(dueno.id), otraTienda: idDe(otroDueno.id) };
+  return { comoDueno, otroDueno, suTienda: idDe(dueno.id), otraTienda: idDe(otroDueno.id) };
+}
+
+// Un cliente de Supabase con la sesión de esa cuenta, como el navegador del dueño.
+export async function sesionDe(cuenta: { email?: string }) {
+  const cliente = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
+    auth: { persistSession: false },
+  });
+  const { error } = await cliente.auth.signInWithPassword({ email: cuenta.email!, password: CLAVE });
+  if (error) throw error;
+  return cliente;
 }
 
 // El servidor recibe el siguiente pedido y lo cumple, pero su respuesta no llega.
@@ -284,7 +288,7 @@ export async function tiendaConectada() {
     .select("id")
     .single();
   if (error) throw error;
-  return { tienda, whatsapp, meta: await conectarTienda({ id: tienda.id, whatsapp }) };
+  return { cuenta, tienda, whatsapp, meta: await conectarTienda({ id: tienda.id, whatsapp }) };
 }
 
 // Conecta el WhatsApp de una tienda que ya existe, como lo deja el servidor. Devuelve su escenario en el Meta falso.

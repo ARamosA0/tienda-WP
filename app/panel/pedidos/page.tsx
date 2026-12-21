@@ -1,7 +1,8 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { fechaEnLima, type Estado } from "@/lib/pedido";
+import { nombreDeEnvio, type TipoDeEnvio } from "@/lib/envio";
+import { fechaEnLima, totalAPagar, type Estado } from "@/lib/pedido";
 import { soles } from "@/lib/precio";
 import { clienteSupabase } from "@/lib/supabase/server";
 import { CambiarEstado } from "./cambiar-estado";
@@ -34,7 +35,7 @@ async function Lista({ searchParams }: { searchParams: SearchParams }) {
   const { data: pedidos, count, error } = await supabase
     .from("pedidos")
     .select(
-      "id, numero, creado_en, cliente_nombre, cliente_telefono, estado, total_centimos, lineas_de_pedido (orden, nombre, cantidad, precio_centimos)",
+      "id, numero, creado_en, cliente_nombre, cliente_telefono, estado, total_centimos, envio_tipo, envio_centimos, envio_se_suma, envio_direccion, lineas_de_pedido (orden, nombre, cantidad, precio_centimos)",
       { count: "exact" },
     )
     .order("numero", { ascending: false })
@@ -75,8 +76,18 @@ async function Lista({ searchParams }: { searchParams: SearchParams }) {
               </li>
             ))}
           </ul>
+          {pedido.envio_tipo && (
+            <p className="flex justify-between gap-4 border-t border-line py-2">
+              <span className="wrap-anywhere">
+                Envío: {nombreDeEnvio(pedido.envio_tipo as TipoDeEnvio)}
+                {!pedido.envio_se_suma && pedido.envio_centimos > 0 && ", lo paga el cliente al recibirlo"}
+                {pedido.envio_direccion && <span className="block text-sm text-muted">{pedido.envio_direccion}</span>}
+              </span>
+              <span className="tabular-nums">{soles(pedido.envio_centimos)}</span>
+            </p>
+          )}
           <p className="flex justify-between border-t border-ink pt-2 font-semibold">
-            <span>Total:</span> <span className="tabular-nums">{soles(pedido.total_centimos)}</span>
+            <span>Total:</span> <span className="tabular-nums">{soles(totalAPagar(pedido))}</span>
           </p>
           <CambiarEstado id={pedido.id} estado={pedido.estado as Estado} />
         </article>
