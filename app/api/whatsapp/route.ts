@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { INICIO_DEL_CARRITO } from "@/lib/carrito";
+import { INICIO_DEL_CARRITO, leerCodigo, lineasDelPedido, type Producto } from "@/lib/carrito";
 import { firmaValida } from "@/lib/firma";
 import { enviarTexto, esPasajero } from "@/lib/meta";
 import { clienteAdmin } from "@/lib/supabase/admin";
@@ -57,9 +57,15 @@ async function avisoDeCuenta(entrada: { id: string; time?: number }, value: { ev
 
 type Mensaje = { id: string; from?: string; from_user_id: string; type: string; text?: { body?: string } };
 
-// Responde a los clientes que mandaron su carrito al número de una tienda. Los demás mensajes los contesta
-// el dueño desde su app.
-async function responderCarritos(value: { metadata?: { phone_number_id?: string }; messages?: Mensaje[] }) {
+type Contacto = { wa_id?: string; user_id?: string; profile?: { name?: string } };
+
+// Crea el pedido de cada carrito que llega al número de una tienda, y le responde al cliente. Los demás
+// mensajes los contesta el dueño desde su app.
+async function responderCarritos(value: {
+  metadata?: { phone_number_id?: string };
+  contacts?: Contacto[];
+  messages?: Mensaje[];
+}) {
   const carritos = (value.messages ?? []).filter(
     (mensaje) => mensaje.type === "text" && mensaje.text?.body?.split("\n")[0] === INICIO_DEL_CARRITO,
   );
@@ -68,7 +74,7 @@ async function responderCarritos(value: { metadata?: { phone_number_id?: string 
   const numeroId = String(value.metadata?.phone_number_id);
   const { data: conexion, error } = await admin
     .from("conexiones_whatsapp")
-    .select("tienda_id")
+    .select("tienda_id, tiendas (slug)")
     .eq("numero_id", numeroId)
     // Pendiente, Meta todavía no terminó de conectarla. Desconectada, el dueño ya no la usa con la plataforma.
     .eq("estado", "conectado")
@@ -77,7 +83,29 @@ async function responderCarritos(value: { metadata?: { phone_number_id?: string 
   if (!conexion) return;
   const { data: token, error: errorDelToken } = await admin.rpc("token_de_whatsapp", { en_tienda: conexion.tienda_id });
   if (errorDelToken) throw errorDelToken;
+  const { slug } = conexion.tiendas as unknown as { slug: string };
+  let productos: Producto[] | undefined;
   for (const mensaje of carritos) {
+    // Antes de responder: si falla, Meta reintenta el aviso y el pedido no se pierde.
+    const codigo = leerCodigo(mensaje.text!.body!);
+    if (codigo.length) {
+      productos ??= await productosDe(slug);
+      const lineas = lineasDelPedido(codigo, productos);
+      const contacto = value.contacts?.find(
+        (contacto) => contacto.user_id === mensaje.from_user_id || (mensaje.from && contacto.wa_id === mensaje.from),
+      );
+      const { error } = lineas.length
+        ? await admin.rpc("crear_pedido", {
+            en_tienda: conexion.tienda_id,
+            mensaje: String(mensaje.id),
+            nombre: contacto?.profile?.name ?? "",
+            telefono: mensaje.from ?? null,
+            cliente: mensaje.from_user_id ?? mensaje.from,
+            lineas,
+          })
+        : { error: null };
+      if (error) throw error;
+    }
     // Meta puede mandar el mismo aviso más de una vez: se responde una sola.
     const { data: toma, error: errorAlTomar } = await admin.rpc("tomar_respuesta_automatica", {
       mensaje: String(mensaje.id),
@@ -110,6 +138,13 @@ async function responderCarritos(value: { metadata?: { phone_number_id?: string 
     // Sin error: la respuesta ya salió, y un reintento de Meta la mandaría otra vez.
     if (errorAlMarcar) console.error(errorAlMarcar);
   }
+}
+
+// Los productos activos de la tienda, con sus precios y descuentos de hoy: los mismos que ve el cliente.
+async function productosDe(slug: string): Promise<Producto[]> {
+  const { data, error } = await clienteAdmin().rpc("catalogo", { slug_tienda: slug });
+  if (error) throw error;
+  return data.productos;
 }
 
 const RESPUESTA = "¡Gracias! Recibimos tu pedido. Te escribimos pronto por aquí para coordinar el envío y el pago.";

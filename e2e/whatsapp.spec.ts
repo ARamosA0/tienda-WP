@@ -1,13 +1,15 @@
-import { createHmac } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import {
   admin,
+  ahora,
+  avisoDeMensajes,
   borrarCuentasCreadas,
   comoLoMuestraMeta,
   crearCuenta,
   dosDuenos,
   entrarComoDuenoConTienda,
+  enviarAviso,
   fallaDeMeta,
   linkNuevo,
   llamadasAMeta,
@@ -15,22 +17,14 @@ import {
   prepararMeta,
   secretosCon,
   simularRegistroDeMeta,
+  textoDeCliente,
+  tiendaConectada,
   tokenGuardado,
   whatsappNuevo,
   type EscenarioDeMeta,
 } from "./ayudantes";
 
 test.afterEach(borrarCuentasCreadas);
-
-// Un aviso como los manda Meta: firmado con el secreto de la app, salvo que se pase otra firma.
-function enviarAviso(request: APIRequestContext, aviso: object, firma?: string) {
-  const cuerpo = JSON.stringify(aviso);
-  const firmaDeMeta = `sha256=${createHmac("sha256", process.env.META_APP_SECRET!).update(cuerpo).digest("hex")}`;
-  return request.post("/api/whatsapp", {
-    data: cuerpo,
-    headers: { "content-type": "application/json", "x-hub-signature-256": firma ?? firmaDeMeta },
-  });
-}
 
 test("la ruta de avisos responde el challenge de Meta con el token de verificación correcto, y 403 con otro", async ({
   request,
@@ -55,9 +49,6 @@ test("un aviso sin firma válida recibe 401; con la firma de Meta, 200", async (
   expect((await enviarAviso(request, aviso, "sha256=" + "0".repeat(64))).status()).toBe(401);
   expect((await enviarAviso(request, aviso)).status()).toBe(200);
 });
-
-// La hora de un aviso de Meta, en segundos. Hacia arriba: no es anterior a una conexión de este mismo segundo.
-const ahora = () => Math.ceil(Date.now() / 1000);
 
 // El dueño abre el registro de Meta desde su panel, y Meta responde con el escenario.
 async function conectar(page: Page, escenario: EscenarioDeMeta) {
@@ -739,64 +730,8 @@ test("si se borra la cuenta del dueño, su token de Meta se borra de Vault", asy
   expect(secretosCon(token)).toBe(0);
 });
 
-// Una tienda con su WhatsApp conectado, como la deja el servidor, y su escenario en el Meta falso.
-async function tiendaConectada() {
-  const cuenta = await crearCuenta();
-  const whatsapp = `+51${whatsappNuevo()}`;
-  const { data: tienda, error } = await admin
-    .from("tiendas")
-    .insert({ slug: linkNuevo(), whatsapp, dueno_id: cuenta.id })
-    .select("id")
-    .single();
-  if (error) throw error;
-  const meta = await prepararMeta({ telefono: comoLoMuestraMeta(whatsapp) });
-  const { error: errorAlConectar } = await admin.rpc("conectar_whatsapp", {
-    en_tienda: tienda.id,
-    waba_id: meta.waba,
-    numero_id: meta.numeroId,
-    whatsapp,
-    token: `token-de-${meta.codigo}`,
-  });
-  if (errorAlConectar) throw errorAlConectar;
-  const { error: errorAlTerminar } = await admin
-    .from("conexiones_whatsapp")
-    .update({ estado: "conectado" })
-    .eq("tienda_id", tienda.id);
-  if (errorAlTerminar) throw errorAlTerminar;
-  return { tienda, whatsapp, meta };
-}
-
-// El mensaje que arma el catálogo al tocar "Enviar pedido por WhatsApp".
+// El mensaje que arma el catálogo al tocar "Enviar pedido por WhatsApp", sin el código del carrito.
 const CARRITO = "Hola, quiero hacer este pedido:\n- 2 x Polo: S/ 70.00\nTotal: S/ 70.00";
-
-// Mensajes de clientes al número de la tienda, como los manda Meta.
-const avisoDeMensajes = (meta: { waba: string; numeroId: string }, whatsapp: string, mensajes: object[]) => ({
-  object: "whatsapp_business_account",
-  entry: [
-    {
-      id: meta.waba,
-      changes: [
-        {
-          field: "messages",
-          value: {
-            messaging_product: "whatsapp",
-            metadata: { display_phone_number: whatsapp.slice(1), phone_number_id: meta.numeroId },
-            contacts: [{ profile: { name: "Ana Pérez" }, wa_id: "51911222333", user_id: "PE.13491208655302741918" }],
-            messages: mensajes,
-          },
-        },
-      ],
-    },
-  ],
-});
-const textoDeCliente = (texto: string) => ({
-  from: "51911222333",
-  from_user_id: "PE.13491208655302741918",
-  id: `wamid.${crypto.randomUUID()}`,
-  timestamp: String(ahora()),
-  type: "text",
-  text: { body: texto },
-});
 
 test("cuando llega un carrito a una tienda conectada, Meta recibe la respuesta para ese cliente, desde el número de la tienda y con su token", async ({
   request,

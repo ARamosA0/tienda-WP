@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Catalogo, type Categoria, type Producto } from "./catalogo";
+import type { Producto } from "@/lib/carrito";
+import { Catalogo, type Categoria } from "./catalogo";
 import { Carrito } from "./carrito";
 
 export function Tienda({

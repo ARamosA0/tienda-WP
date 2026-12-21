@@ -2,7 +2,7 @@
 
 import { useId, useLayoutEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import type { Producto } from "@/app/[tienda]/catalogo";
+import type { Producto } from "@/lib/carrito";
 import { Campo } from "@/components/campo";
 import { errorDeMonto } from "@/lib/descuento";
 import { errorDePrecio } from "@/lib/precio";

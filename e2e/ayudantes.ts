@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { expect, type Page } from "@playwright/test";
+import { createHmac } from "node:crypto";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 
 // La clave secreta solo se usa en las pruebas, para preparar datos y borrar las
@@ -259,3 +260,78 @@ export const secretosCon = (valor: string) =>
 // "+51987654321" como lo muestra Meta: "+51 987 654 321".
 export const comoLoMuestraMeta = (whatsapp: string) =>
   `+51 ${whatsapp.slice(3, 6)} ${whatsapp.slice(6, 9)} ${whatsapp.slice(9)}`;
+
+// La hora de un aviso de Meta, en segundos. Hacia arriba: no es anterior a una conexión de este mismo segundo.
+export const ahora = () => Math.ceil(Date.now() / 1000);
+
+// Un aviso como los manda Meta: firmado con el secreto de la app, salvo que se pase otra firma.
+export function enviarAviso(request: APIRequestContext, aviso: object, firma?: string) {
+  const cuerpo = JSON.stringify(aviso);
+  const firmaDeMeta = `sha256=${createHmac("sha256", process.env.META_APP_SECRET!).update(cuerpo).digest("hex")}`;
+  return request.post("/api/whatsapp", {
+    data: cuerpo,
+    headers: { "content-type": "application/json", "x-hub-signature-256": firma ?? firmaDeMeta },
+  });
+}
+
+// Una tienda con su WhatsApp conectado, como la deja el servidor, y su escenario en el Meta falso.
+export async function tiendaConectada() {
+  const cuenta = await crearCuenta();
+  const whatsapp = `+51${whatsappNuevo()}`;
+  const { data: tienda, error } = await admin
+    .from("tiendas")
+    .insert({ slug: linkNuevo(), whatsapp, dueno_id: cuenta.id })
+    .select("id")
+    .single();
+  if (error) throw error;
+  return { tienda, whatsapp, meta: await conectarTienda({ id: tienda.id, whatsapp }) };
+}
+
+// Conecta el WhatsApp de una tienda que ya existe, como lo deja el servidor. Devuelve su escenario en el Meta falso.
+export async function conectarTienda(tienda: { id: number; whatsapp: string }) {
+  const { whatsapp } = tienda;
+  const meta = await prepararMeta({ telefono: comoLoMuestraMeta(whatsapp) });
+  const { error: errorAlConectar } = await admin.rpc("conectar_whatsapp", {
+    en_tienda: tienda.id,
+    waba_id: meta.waba,
+    numero_id: meta.numeroId,
+    whatsapp,
+    token: `token-de-${meta.codigo}`,
+  });
+  if (errorAlConectar) throw errorAlConectar;
+  const { error: errorAlTerminar } = await admin
+    .from("conexiones_whatsapp")
+    .update({ estado: "conectado" })
+    .eq("tienda_id", tienda.id);
+  if (errorAlTerminar) throw errorAlTerminar;
+  return meta;
+}
+
+// Mensajes de clientes al número de la tienda, como los manda Meta.
+export const avisoDeMensajes = (meta: { waba: string; numeroId: string }, whatsapp: string, mensajes: object[]) => ({
+  object: "whatsapp_business_account",
+  entry: [
+    {
+      id: meta.waba,
+      changes: [
+        {
+          field: "messages",
+          value: {
+            messaging_product: "whatsapp",
+            metadata: { display_phone_number: whatsapp.slice(1), phone_number_id: meta.numeroId },
+            contacts: [{ profile: { name: "Ana Pérez" }, wa_id: "51911222333", user_id: "PE.13491208655302741918" }],
+            messages: mensajes,
+          },
+        },
+      ],
+    },
+  ],
+});
+export const textoDeCliente = (texto: string) => ({
+  from: "51911222333",
+  from_user_id: "PE.13491208655302741918",
+  id: `wamid.${crypto.randomUUID()}`,
+  timestamp: String(ahora()),
+  type: "text",
+  text: { body: texto },
+});

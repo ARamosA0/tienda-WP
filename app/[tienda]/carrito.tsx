@@ -1,6 +1,5 @@
-import { INICIO_DEL_CARRITO } from "@/lib/carrito";
+import { armarCodigo, INICIO_DEL_CARRITO, opcionesDe, type Producto } from "@/lib/carrito";
 import { soles } from "@/lib/precio";
-import { opcionesDe, type Producto } from "./catalogo";
 
 const botonCantidad =
   "grid size-11 place-items-center lg:size-8 rounded-md border border-line text-lg leading-none hover:border-ink";
@@ -29,6 +28,7 @@ export function Carrito({
         `- ${cantidades[linea.clave]} x ${linea.nombre}: ${soles(linea.precio_centimos * cantidades[linea.clave])}`,
     ),
     `Total: ${soles(total)}`,
+    armarCodigo(enCarrito.map((linea) => ({ clave: linea.clave, cantidad: cantidades[linea.clave] }))),
   ].join("\n");
 
   return (

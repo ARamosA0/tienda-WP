@@ -280,6 +280,15 @@ export async function cambiarActivo(id: number, activo: boolean) {
   refresh();
 }
 
+export async function cambiarEstado(id: number, estado: string) {
+  const supabase = await clienteSupabase();
+  // La regla de acceso solo deja cambiar los pedidos de la tienda del dueño, y la base solo acepta los estados
+  // de pedidos_estado.
+  const { error } = await supabase.from("pedidos").update({ estado }).eq("id", id);
+  if (error) throw error;
+  refresh();
+}
+
 // Para después de un intento que falló: pudo guardarse sin que llegara la respuesta.
 // No es router.refresh() porque, sin conexión, cambia el panel por la página de error del navegador.
 export async function recargar() {

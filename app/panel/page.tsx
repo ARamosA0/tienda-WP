@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { clienteSupabase } from "@/lib/supabase/server";
@@ -64,7 +65,12 @@ async function Contenido({ searchParams }: { searchParams: SearchParams }) {
   const pendiente = conexion?.estado === "pendiente";
   return (
     <>
-      <h1 className="text-2xl font-semibold">Tu tienda</h1>
+      <div className="flex items-center justify-between gap-4">
+        <h1 className="text-2xl font-semibold">Tu tienda</h1>
+        <Link href="/panel/pedidos" className="font-medium underline underline-offset-4">
+          Pedidos
+        </Link>
+      </div>
       <dl className="mt-8 flex flex-col gap-5">
         <div>
           <dt className="text-sm text-muted">Link</dt>

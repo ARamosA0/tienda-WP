@@ -18,7 +18,7 @@ Contexto, reglas de negocio y decisiones: [CLAUDE.md](CLAUDE.md).
 - [ ] 7. Como dueño, quiero poner descuentos en porcentaje o monto fijo, con fechas opcionales, a un producto o a una categoría, para que el cliente vea el precio rebajado en el catálogo y en el carrito. Incluye ordenar por descuento la tabla de productos del panel. Requiere: #6. Detalle: [documents/historia/#7.md](documents/historia/%237.md)
 - [ ] 8. Como dueño, quiero conectar mi número de WhatsApp a la plataforma, para que mi tienda responda en automático. Requiere: #3. Detalle: [documents/historia/#8.md](documents/historia/%238.md)
 - [ ] 9. Como cliente, quiero recibir una respuesta automática al enviar mi carrito, para saber que la tienda recibió mi pedido. Requiere: #8. Detalle: [documents/historia/#9.md](documents/historia/%239.md)
-- [ ] 10. Como dueño, quiero ver los pedidos de mi tienda y cambiar su estado, incluido cancelado, para darles seguimiento. Requiere: #9
+- [ ] 10. Como dueño, quiero ver los pedidos de mi tienda y cambiar su estado, incluido cancelado, para darles seguimiento. Requiere: #9. Detalle: [documents/historia/#10.md](documents/historia/%2310.md)
 - [ ] 11. Como dueño, quiero elegir qué tipos de envío ofrezco, con su costo fijo y si se suma al pedido, para que el cliente escoja uno con botones en el chat. Requiere: #9
 - [ ] 12. Como cliente, quiero llenar mis datos de envío en un formulario dentro del chat, para que la tienda sepa a quién y dónde entregar. Requiere: #11
 - [ ] 13. Como dueño, quiero conectar mi cuenta de Mercado Pago, para que el chat le envíe al cliente un botón de pago y el pedido pase solo a pagado. Requiere: #10

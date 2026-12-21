@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import type { Variante as VarianteGuardada } from "@/app/[tienda]/catalogo";
+import type { Variante as VarianteGuardada } from "@/lib/carrito";
 
 // id: la de una variante guardada. nueva: la agregó el dueño ahora.
 type Fila = { clave: number; id?: number; nueva?: boolean; nombre: string; precio: string; descripcion: string };
