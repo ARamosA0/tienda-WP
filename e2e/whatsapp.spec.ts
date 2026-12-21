@@ -716,3 +716,184 @@ test("si se borra la cuenta del dueño, su token de Meta se borra de Vault", asy
   await borrarCuentasCreadas();
   expect(secretosCon(token)).toBe(0);
 });
+
+// Una tienda con su WhatsApp conectado, como la deja el servidor, y su escenario en el Meta falso.
+async function tiendaConectada() {
+  const cuenta = await crearCuenta();
+  const whatsapp = `+51${whatsappNuevo()}`;
+  const { data: tienda, error } = await admin
+    .from("tiendas")
+    .insert({ slug: linkNuevo(), whatsapp, dueno_id: cuenta.id })
+    .select("id")
+    .single();
+  if (error) throw error;
+  const meta = await prepararMeta({ telefono: comoLoMuestraMeta(whatsapp) });
+  const { error: errorAlConectar } = await admin.rpc("conectar_whatsapp", {
+    en_tienda: tienda.id,
+    waba_id: meta.waba,
+    numero_id: meta.numeroId,
+    whatsapp,
+    token: `token-de-${meta.codigo}`,
+  });
+  if (errorAlConectar) throw errorAlConectar;
+  const { error: errorAlTerminar } = await admin
+    .from("conexiones_whatsapp")
+    .update({ estado: "conectado" })
+    .eq("tienda_id", tienda.id);
+  if (errorAlTerminar) throw errorAlTerminar;
+  return { tienda, whatsapp, meta };
+}
+
+// El mensaje que arma el catálogo al tocar "Enviar pedido por WhatsApp".
+const CARRITO = "Hola, quiero hacer este pedido:\n- 2 x Polo: S/ 70.00\nTotal: S/ 70.00";
+
+// Mensajes de clientes al número de la tienda, como los manda Meta.
+const avisoDeMensajes = (meta: { waba: string; numeroId: string }, whatsapp: string, mensajes: object[]) => ({
+  object: "whatsapp_business_account",
+  entry: [
+    {
+      id: meta.waba,
+      changes: [
+        {
+          field: "messages",
+          value: {
+            messaging_product: "whatsapp",
+            metadata: { display_phone_number: whatsapp.slice(1), phone_number_id: meta.numeroId },
+            contacts: [{ profile: { name: "Ana Pérez" }, wa_id: "51911222333", user_id: "PE.13491208655302741918" }],
+            messages: mensajes,
+          },
+        },
+      ],
+    },
+  ],
+});
+const textoDeCliente = (texto: string) => ({
+  from: "51911222333",
+  from_user_id: "PE.13491208655302741918",
+  id: `wamid.${crypto.randomUUID()}`,
+  timestamp: String(ahora()),
+  type: "text",
+  text: { body: texto },
+});
+
+test("cuando llega un carrito a una tienda conectada, Meta recibe la respuesta para ese cliente, desde el número de la tienda y con su token", async ({
+  request,
+}) => {
+  const { whatsapp, meta } = await tiendaConectada();
+
+  const respuesta = await enviarAviso(request, avisoDeMensajes(meta, whatsapp, [textoDeCliente(CARRITO)]));
+  expect(respuesta.status()).toBe(200);
+
+  expect(await llamadasAMeta(meta.codigo)).toContainEqual({
+    metodo: "POST",
+    ruta: `/${meta.numeroId}/messages`,
+    parametros: {},
+    token: `token-de-${meta.codigo}`,
+    cuerpo: {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: "51911222333",
+      type: "text",
+      text: { body: "¡Gracias! Recibimos tu pedido. Te escribimos pronto por aquí para coordinar el envío y el pago." },
+    },
+  });
+});
+
+test("un mensaje que no es un carrito, un texto distinto o una foto, recibe 200 y no se responde", async ({ request }) => {
+  const { whatsapp, meta } = await tiendaConectada();
+  // Una foto, aunque su texto sea el del carrito.
+  const foto = {
+    ...textoDeCliente(""),
+    type: "image",
+    text: undefined,
+    image: { id: "1479537139650973", mime_type: "image/jpeg", sha256: "a1b2c3", caption: CARRITO },
+  };
+
+  const respuesta = await enviarAviso(request, avisoDeMensajes(meta, whatsapp, [textoDeCliente("Hola, ¿tienen polos?"), foto]));
+  expect(respuesta.status()).toBe(200);
+  expect(await llamadasAMeta(meta.codigo)).toEqual([]);
+});
+
+test("si la conexión está pendiente o desconectada, no se responde", async ({ request }) => {
+  const { tienda, whatsapp, meta } = await tiendaConectada();
+
+  for (const estado of ["pendiente", "desconectado"]) {
+    const { error } = await admin.from("conexiones_whatsapp").update({ estado }).eq("tienda_id", tienda.id);
+    if (error) throw error;
+    const respuesta = await enviarAviso(request, avisoDeMensajes(meta, whatsapp, [textoDeCliente(CARRITO)]));
+    expect(respuesta.status()).toBe(200);
+  }
+  expect(await llamadasAMeta(meta.codigo)).toEqual([]);
+});
+
+test("si el mismo aviso llega dos veces, se responde una sola vez", async ({ request }) => {
+  const { whatsapp, meta } = await tiendaConectada();
+  // Meta reintenta un aviso con el mismo mensaje, con su mismo id.
+  const aviso = avisoDeMensajes(meta, whatsapp, [textoDeCliente(CARRITO)]);
+
+  for (const vez of [1, 2]) expect((await enviarAviso(request, aviso)).status(), `vez ${vez}`).toBe(200);
+  const llamadas: { ruta: string }[] = await llamadasAMeta(meta.codigo);
+  expect(llamadas.filter(({ ruta }) => ruta === `/${meta.numeroId}/messages`)).toHaveLength(1);
+});
+
+test("si Meta falla al enviar, la ruta responde con error y no deja el mensaje como respondido; cuando Meta reintenta, se responde", async ({
+  request,
+}) => {
+  const { whatsapp, meta } = await tiendaConectada();
+  const aviso = avisoDeMensajes(meta, whatsapp, [textoDeCliente(CARRITO)]);
+
+  await fallaDeMeta(meta, "mensaje");
+  expect((await enviarAviso(request, aviso)).status()).toBe(500);
+  // Con un error, Meta reintenta el mismo aviso.
+  await fallaDeMeta(meta);
+  expect((await enviarAviso(request, aviso)).status()).toBe(200);
+
+  // El primer envío falló y el segundo llegó.
+  const llamadas: { ruta: string }[] = await llamadasAMeta(meta.codigo);
+  expect(llamadas.filter(({ ruta }) => ruta === `/${meta.numeroId}/messages`)).toHaveLength(2);
+});
+
+test("un cliente sin número, con nombre de usuario, recibe la respuesta por su id de usuario", async ({ request }) => {
+  const { whatsapp, meta } = await tiendaConectada();
+  // Con nombre de usuario, Meta no manda el número del cliente, solo su id de usuario (BSUID).
+  const sinNumero = { ...textoDeCliente(CARRITO), from: undefined };
+
+  expect((await enviarAviso(request, avisoDeMensajes(meta, whatsapp, [sinNumero]))).status()).toBe(200);
+  const llamadas: { ruta: string; cuerpo?: object }[] = await llamadasAMeta(meta.codigo);
+  expect(llamadas.find(({ ruta }) => ruta === `/${meta.numeroId}/messages`)?.cuerpo).toEqual({
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    recipient: "PE.13491208655302741918",
+    type: "text",
+    text: { body: "¡Gracias! Recibimos tu pedido. Te escribimos pronto por aquí para coordinar el envío y el pago." },
+  });
+});
+
+test("ningún dueño puede ver ni cambiar las respuestas guardadas, con o sin sesión", async () => {
+  const { comoDueno, suTienda, otraTienda } = await dosDuenos();
+  const idDe = (tienda: number) => `wamid.prueba-${tienda}`;
+  // Las respuestas de las dos tiendas, como las guarda el servidor.
+  const { error } = await admin
+    .from("respuestas_automaticas")
+    .insert([suTienda, otraTienda].map((tienda) => ({ mensaje_id: idDe(tienda), tienda_id: tienda })));
+  if (error) throw error;
+  const sinSesion = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!);
+
+  for (const cliente of [comoDueno, sinSesion]) {
+    for (const tienda of [suTienda, otraTienda]) {
+      const intentos = [
+        cliente.from("respuestas_automaticas").select("mensaje_id").eq("tienda_id", tienda),
+        cliente.from("respuestas_automaticas").insert({ mensaje_id: `wamid.otro-${tienda}`, tienda_id: tienda }),
+        cliente.from("respuestas_automaticas").update({ tienda_id: otraTienda }).eq("mensaje_id", idDe(tienda)),
+        cliente.from("respuestas_automaticas").delete().eq("mensaje_id", idDe(tienda)),
+      ];
+      for (const { error } of await Promise.all(intentos)) expect(error?.code).toBe("42501");
+    }
+  }
+
+  const { data: guardadas } = await admin
+    .from("respuestas_automaticas")
+    .select("mensaje_id")
+    .in("mensaje_id", [idDe(suTienda), idDe(otraTienda), `wamid.otro-${suTienda}`, `wamid.otro-${otraTienda}`]);
+  expect(guardadas?.map(({ mensaje_id }) => mensaje_id).sort()).toEqual([idDe(suTienda), idDe(otraTienda)].sort());
+});

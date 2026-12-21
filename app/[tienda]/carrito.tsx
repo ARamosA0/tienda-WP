@@ -1,3 +1,4 @@
+import { INICIO_DEL_CARRITO } from "@/lib/carrito";
 import { soles } from "@/lib/precio";
 import { opcionesDe, type Producto } from "./catalogo";
 
@@ -22,7 +23,7 @@ export function Carrito({
   const enCarrito = lineas.filter((linea) => cantidades[linea.clave]);
   const total = enCarrito.reduce((suma, linea) => suma + linea.precio_centimos * cantidades[linea.clave], 0);
   const mensaje = [
-    "Hola, quiero hacer este pedido:",
+    INICIO_DEL_CARRITO,
     ...enCarrito.map(
       (linea) =>
         `- ${cantidades[linea.clave]} x ${linea.nombre}: ${soles(linea.precio_centimos * cantidades[linea.clave])}`,

@@ -106,7 +106,7 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 - El número de cada tienda se conecta a la plataforma de WhatsApp Business de Meta con coexistencia: el dueño sigue usando la app WhatsApp Business en su teléfono, con el mismo número. Un número personal tiene que pasarse antes a WhatsApp Business.
 - El primer mensaje siempre es automático. Después, el dueño configura para todas sus conversaciones si siguen en automático o en manual.
 - En modo manual, el dueño contesta desde su app; no hay bandeja de chats en la plataforma. La plataforma solo registra el pedido con su carrito. El dueño resuelve el envío, los datos y el pago en el chat, y cambia los estados en el panel.
-- Cada dueño paga a Meta sus mensajes con su propio medio de pago. Ese costo no está incluido en el plan.
+- Cada dueño paga a Meta sus mensajes con su propio medio de pago. Ese costo no está incluido en el plan. Desde el 1 de octubre de 2026, Meta da 1,000 respuestas gratis al mes por número y cobra desde la 1,001 (confirmado el 21 de diciembre de 2026).
 
 ### Pagos
 
@@ -156,7 +156,6 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 - Meta no confirma que la coexistencia esté disponible en Perú; fuentes externas solo excluyen a Nigeria y Sudáfrica. Si no lo está, hay que revisar el modo manual.
 - No está documentado si Yape funciona cuando el pago se crea en nombre de la cuenta de cada dueño.
 - Para conectar los números de las tiendas, la plataforma tiene que verificarse ante Meta como proveedor (Tech Provider).
-- Según la documentación de Meta, desde el 1 de octubre de 2026 cada número tiene 1,000 respuestas gratis al mes y luego se cobran. Otra página de Meta dice que son gratis.
 
 ## Fuera de alcance por ahora
 

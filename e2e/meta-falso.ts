@@ -2,8 +2,8 @@ import { createServer } from "node:http";
 
 // Meta falso para las pruebas (META_GRAPH_URL): responde como la API de Meta y guarda lo que recibe.
 // Cada prueba registra su escenario con un código de registro propio, así las pruebas en paralelo no
-// se mezclan. falla: la llamada que responde con un error ("codigo", "numero", "suscripcion", o la
-// sincronización: "smb_app_state_sync" o "history").
+// se mezclan. falla: la llamada que responde con un error ("codigo", "numero", "suscripcion", "mensaje", o
+// la sincronización: "smb_app_state_sync" o "history").
 type Escenario = { codigo: string; waba: string; numeroId: string; telefono: string; falla?: string };
 const escenarios = new Map<string, Escenario>();
 const llamadas = new Map<string, object[]>();
@@ -69,6 +69,15 @@ createServer(async (pedido, respuesta) => {
     if (sincronizadas.has(clave)) return responder(400, { error: { message: "Sync already performed", code: 100 } });
     sincronizadas.add(clave);
     return responder(200, { success: true });
+  }
+  if (llamada === `POST /${escenario.numeroId}/messages`) {
+    if (escenario.falla === "mensaje") return responder(400, ERROR);
+    const { to } = JSON.parse(cuerpo);
+    return responder(200, {
+      messaging_product: "whatsapp",
+      contacts: [{ input: to, wa_id: to }],
+      messages: [{ id: `wamid.${crypto.randomUUID()}` }],
+    });
   }
   responder(404, ERROR);
 }).listen(new URL(process.env.META_GRAPH_URL!).port);
