@@ -46,7 +46,8 @@ export async function borrarCuentasCreadas() {
   if (error) throw error;
   for (const usuario of data.users.filter((u) => correosCreados.includes(u.email!))) {
     await borrarFotosDeSuTienda(usuario.id);
-    await admin.auth.admin.deleteUser(usuario.id);
+    const { error: errorAlBorrar } = await admin.auth.admin.deleteUser(usuario.id);
+    if (errorAlBorrar) throw errorAlBorrar;
   }
 }
 
@@ -155,8 +156,9 @@ export const diaEnLima = (dias = 0) =>
   new Date(Date.now() + dias * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Lima" });
 
 // Lo que hace el registro de Meta (Embedded Signup) al terminar: el evento que manda a la página y el
-// código para el servidor. Sin escenario, la ventana de Meta queda abierta.
-export type EscenarioDeMeta = { evento?: { event: string; data?: object }; codigo?: string } | null;
+// código para el servidor. Sin escenario, la ventana de Meta queda abierta. Varios eventos llegan en orden.
+type EventoDeMeta = { event: string; data?: object };
+export type EscenarioDeMeta = { evento?: EventoDeMeta | EventoDeMeta[]; codigo?: string } | null;
 
 // Reemplaza el SDK de Facebook por uno falso. window.fbInit y window.fbLogin guardan con qué se llamó.
 // Se puede llamar otra vez con otro escenario, para el siguiente intento en la misma página.
@@ -178,8 +180,8 @@ export async function simularRegistroDeMeta(page: Page, escenario: EscenarioDeMe
             if (!escenario) return;
             // Como el de verdad: primero llega el evento, desde facebook.com, y después la respuesta.
             setTimeout(() => {
-              if (escenario.evento) {
-                const datos = JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", ...escenario.evento });
+              for (const evento of [].concat(escenario.evento ?? [])) {
+                const datos = JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", ...evento });
                 window.dispatchEvent(new MessageEvent("message", { origin: "https://www.facebook.com", data: datos }));
               }
               setTimeout(() => alTerminar(escenario.codigo
@@ -202,7 +204,8 @@ export const llamadasAlSdk = (page: Page) =>
 
 // Prepara el Meta falso (e2e/meta-falso.ts) para un registro: su código, la cuenta de WhatsApp Business
 // (waba), su número y, si se pide, la llamada que falla. telefono: como lo muestra Meta, "+51 987 654 321".
-export async function prepararMeta(escenario: { telefono: string; falla?: string }) {
+// waba: una cuenta ya usada, en lugar de una nueva.
+export async function prepararMeta(escenario: { telefono: string; falla?: string; waba?: string }) {
   const idDeMeta = () => String(1e14 + Math.floor(Math.random() * 9e14));
   const meta = { codigo: `codigo-${crypto.randomUUID()}`, waba: idDeMeta(), numeroId: idDeMeta(), ...escenario };
   const respuesta = await fetch(`${process.env.META_GRAPH_URL}/escenario`, {
@@ -211,6 +214,15 @@ export async function prepararMeta(escenario: { telefono: string; falla?: string
   });
   if (!respuesta.ok) throw new Error(`El Meta falso respondió ${respuesta.status}`);
   return meta;
+}
+
+// Cambia la llamada que falla en el Meta falso, a mitad de una prueba. Sin falla, todas responden bien.
+export async function fallaDeMeta(meta: Awaited<ReturnType<typeof prepararMeta>>, falla?: string) {
+  const respuesta = await fetch(`${process.env.META_GRAPH_URL}/escenario`, {
+    method: "POST",
+    body: JSON.stringify({ ...meta, falla }),
+  });
+  if (!respuesta.ok) throw new Error(`El Meta falso respondió ${respuesta.status}`);
 }
 
 // Lo que recibió el Meta falso en un registro, en orden.

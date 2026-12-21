@@ -73,7 +73,9 @@ export function Catalogo({
   onAgregar: (clave: string) => void;
 }) {
   // Sin elegir es "Todas".
-  const [categoriaId, setCategoriaId] = useState<number>();
+  const [categoriaElegida, setCategoriaId] = useState<number>();
+  // Al volver al catálogo dentro de la app, Next conserva lo elegido aunque el dueño ya lo haya quitado.
+  const categoriaId = categorias.some(({ id }) => id === categoriaElegida) ? categoriaElegida : undefined;
   const visibles = productos.filter((producto) => !categoriaId || producto.categoria_ids.includes(categoriaId));
 
   return (
@@ -111,14 +113,17 @@ export function Catalogo({
 }
 
 function Tarjeta({ producto, onAgregar }: { producto: Producto; onAgregar: (clave: string) => void }) {
-  const [varianteId, setVarianteId] = useState<number>();
-  const [subvarianteId, setSubvarianteId] = useState<number>();
+  const [varianteElegida, setVarianteId] = useState<number>();
+  const [subvarianteElegida, setSubvarianteId] = useState<number>();
   // "Elige una opción": tocó "Agregar" sin elegir hasta el final.
   const [falta, setFalta] = useState(false);
   const variantes = producto.variantes.filter((variante) => !variante.variante_id);
+  // Al volver al catálogo dentro de la app, Next conserva lo elegido aunque el dueño ya lo haya quitado.
+  const variante = variantes.find((otra) => otra.id === varianteElegida);
+  const varianteId = variante?.id;
   const subvariantes = producto.variantes.filter((otra) => varianteId && otra.variante_id === varianteId);
-  const variante = variantes.find((otra) => otra.id === varianteId);
-  const subvariante = subvariantes.find((otra) => otra.id === subvarianteId);
+  const subvariante = subvariantes.find((otra) => otra.id === subvarianteElegida);
+  const subvarianteId = subvariante?.id;
   // Lo que se agrega: la subvariante si la variante tiene, o la variante.
   const elegida = subvariantes.length ? subvarianteId : varianteId;
   // Precios de lo que todavía se puede agregar: las opciones que caben en lo elegido.

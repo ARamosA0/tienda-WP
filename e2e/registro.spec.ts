@@ -437,3 +437,35 @@ test("al salir y entrar con otra cuenta se ve la tienda de esa cuenta, también 
     await expect(page.getByRole("link", { name: primera })).toBeHidden();
   }
 });
+
+test("si Supabase pide confirmar el correo, el registro dice que lo revise", async ({ page }) => {
+  const correo = correoNuevo();
+  // Como responde Supabase con la confirmación de correo activa: la cuenta, sin sesión.
+  await page.route("**/auth/v1/signup**", (ruta) =>
+    ruta.fulfill({
+      json: {
+        id: crypto.randomUUID(),
+        aud: "authenticated",
+        role: "",
+        email: correo,
+        phone: "",
+        confirmation_sent_at: new Date().toISOString(),
+        app_metadata: { provider: "email", providers: ["email"] },
+        user_metadata: {},
+        identities: [],
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        is_anonymous: false,
+      },
+    }),
+  );
+  await page.goto("/registro");
+  await page.getByLabel("Correo").fill(correo);
+  await page.getByLabel("Contraseña").fill(CLAVE);
+  await page.getByRole("button", { name: "Crear cuenta" }).click();
+
+  await expect(page.getByRole("status")).toHaveText(
+    `Te enviamos un correo a ${correo}. Confírmalo y después entra con tu correo y contraseña.`,
+  );
+  await expect(page).toHaveURL("/registro");
+});

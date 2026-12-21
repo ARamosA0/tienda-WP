@@ -542,3 +542,49 @@ test("un monto de descuento que no entra en la base muestra que es demasiado alt
   const { data: guardada } = await admin.from("categorias").select("descuento_centimos").eq("id", categoria.id).single();
   expect(guardada).toEqual({ descuento_centimos: null });
 });
+
+test("una fecha a medio escribir no impide guardar si el dueño elige 'Sin descuento'", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await page.getByRole("button", { name: "Agregar producto" }).click();
+  const dialogo = page.getByRole("dialog", { name: "Agregar producto" });
+  await dialogo.getByLabel("Foto").setInputFiles(FOTO_PNG);
+  await dialogo.getByLabel("Nombre").fill("Polo rojo");
+  await dialogo.getByLabel("Precio").fill("40.00");
+  await dialogo.getByRole("radio", { name: "Porcentaje" }).check();
+  const desde = dialogo.getByLabel("Desde (opcional)");
+  await desde.focus();
+  await page.keyboard.type("12");
+  expect(await desde.evaluate((campo: HTMLInputElement) => campo.validity.badInput)).toBe(true);
+
+  await dialogo.getByRole("radio", { name: "Sin descuento" }).check();
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialogo).toBeHidden();
+  expect(await cuantosProductos(tienda.id)).toBe(1);
+});
+
+test("si el dueño elige 'Sin descuento' y cancela, al volver a editar puede cambiar las fechas del descuento guardado", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const { error } = await admin.from("productos").insert({
+    tienda_id: tienda.id,
+    nombre: "Polo rojo",
+    descripcion: "",
+    precio_centimos: 4000,
+    foto: "/demo/producto.svg",
+    descuento_porcentaje: 25,
+    descuento_desde: diaEnLima(1),
+  });
+  if (error) throw error;
+  await page.reload();
+  const dialogo = page.getByRole("dialog", { name: "Editar producto" });
+  const abrir = () => page.getByRole("row").filter({ hasText: "Polo rojo" }).getByRole("button", { name: "Editar" }).click();
+
+  await abrir();
+  await dialogo.getByRole("radio", { name: "Sin descuento" }).check();
+  await dialogo.getByRole("button", { name: "Cancelar" }).click();
+  await abrir();
+  await expect(dialogo.getByRole("radio", { name: "Porcentaje" })).toBeChecked();
+  await expect(dialogo.getByLabel("Desde (opcional)")).toBeEnabled();
+  await expect(dialogo.getByLabel("Hasta (opcional)")).toBeEnabled();
+});

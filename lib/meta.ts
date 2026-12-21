@@ -1,8 +1,8 @@
 import "server-only";
 
 // La API de Meta para conectar el WhatsApp de una tienda. En las pruebas, META_GRAPH_URL apunta a un
-// Meta falso (e2e/meta-falso.ts).
-const API = process.env.META_GRAPH_URL ?? "https://graph.facebook.com/v27.0";
+// Meta falso (e2e/meta-falso.ts). || y no ??: vacía, la dirección del error llevaría el secreto de la app.
+const API = process.env.META_GRAPH_URL || "https://graph.facebook.com/v27.0";
 
 async function llamar(ruta: string, { token, cuerpo }: { token?: string; cuerpo?: object } = {}) {
   const respuesta = await fetch(`${API}${ruta}`, {
@@ -29,18 +29,24 @@ export async function tokenDelRegistro(codigo: string): Promise<string> {
   return (await llamar(`/oauth/access_token?${consulta}`)).access_token;
 }
 
-// El número de la cuenta de WhatsApp Business. Con coexistencia, la cuenta tiene uno solo.
+type Numero = { id: string; display_phone_number: string; is_on_biz_app?: boolean };
+
+// El número de la app WhatsApp Business del dueño. La cuenta puede tener otros, que no están en la app.
 export async function numeroDeLaCuenta(wabaId: string, token: string) {
-  const { data } = await llamar(`/${wabaId}/phone_numbers?fields=id,display_phone_number`, { token });
-  if (!data?.[0]) throw new Error(`La cuenta ${wabaId} no tiene número`);
-  return data[0] as { id: string; display_phone_number: string };
+  const { data } = await llamar(`/${wabaId}/phone_numbers?fields=id,display_phone_number,is_on_biz_app`, { token });
+  const deLaApp = ((data ?? []) as Numero[]).filter((numero) => numero.is_on_biz_app);
+  // Con varios no se sabe cuál eligió el dueño en el registro.
+  if (deLaApp.length !== 1) throw new Error(`La cuenta ${wabaId} tiene ${deLaApp.length} números de la app`);
+  return deLaApp[0];
 }
 
-// Para que los avisos de la cuenta lleguen a /api/whatsapp.
+// Para que los avisos de la cuenta lleguen a /api/whatsapp. Se puede repetir.
 export const suscribirAvisos = (wabaId: string, token: string) =>
   llamar(`/${wabaId}/subscribed_apps`, { token, cuerpo: {} });
 
 // Con coexistencia, Meta exige pedir los contactos y el historial de chats dentro de las 24 horas de
-// conectar; si no, desconecta el número. Llegan como avisos, y la plataforma no los guarda.
-export const pedirSincronizacion = (numeroId: string, token: string, tipo: "smb_app_state_sync" | "history") =>
+// conectar; si no, desconecta el número. Acepta cada una una sola vez. Llegan como avisos, y la plataforma
+// no los guarda.
+export const SINCRONIZACIONES = ["smb_app_state_sync", "history"] as const;
+export const pedirSincronizacion = (numeroId: string, token: string, tipo: (typeof SINCRONIZACIONES)[number]) =>
   llamar(`/${numeroId}/smb_app_data`, { token, cuerpo: { messaging_product: "whatsapp", sync_type: tipo } });

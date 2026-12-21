@@ -4,7 +4,7 @@ import { refresh, revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { MENSAJE_PRECIO, precioEnCentimos } from "@/lib/precio";
 import { MENSAJE_NOMBRE } from "@/lib/producto";
-import { numeroDeLaCuenta, pedirSincronizacion, suscribirAvisos, tokenDelRegistro } from "@/lib/meta";
+import { numeroDeLaCuenta, pedirSincronizacion, SINCRONIZACIONES, suscribirAvisos, tokenDelRegistro } from "@/lib/meta";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { clienteSupabase } from "@/lib/supabase/server";
 import { MENSAJE_NOMBRE_VARIANTE, sinVacias, type OpcionEscrita, type VarianteEscrita } from "@/lib/variantes";
@@ -20,6 +20,7 @@ const mensajes: Record<string, string> = {
   tiendas_slug_reservado: "Ese link no está disponible.",
   tiendas_slug_formato: "El link solo puede tener minúsculas sin tildes, números y guiones.",
   tiendas_whatsapp_key: "Ese número ya lo usa otra tienda.",
+  conexiones_whatsapp_waba_id_key: "Esa cuenta de WhatsApp ya está conectada a otra tienda.",
   tiendas_whatsapp_formato:
     "Escribe un celular de 9 dígitos que empiece con 9, o un fijo de 8 con el código de su ciudad.",
   tiendas_dueno_id_key: "Ya tienes una tienda. Recarga la página para verla.",
@@ -294,26 +295,20 @@ export async function conectarWhatsapp(codigo: string, wabaId: string) {
   if (typeof codigo !== "string" || typeof wabaId !== "string" || !/^\d+$/.test(wabaId)) {
     throw new Error("El registro de Meta no mandó un código y una cuenta válidos.");
   }
-  const supabase = await clienteSupabase();
-  // La regla de acceso solo deja ver la tienda del dueño con sesión.
-  const { data: tienda, error } = await supabase.from("tiendas").select("id").single();
-  if (error) throw error;
+  const tienda = await tiendaDeLaSesion();
 
-  // Se guarda al final, cuando Meta hizo todo: si algo falla antes, no queda nada a medias, y el dueño
-  // vuelve a empezar (el código del registro vale una sola vez).
   let token: string, numero: { id: string; display_phone_number: string };
   try {
     token = await tokenDelRegistro(codigo);
     numero = await numeroDeLaCuenta(wabaId, token);
-    await suscribirAvisos(wabaId, token);
-    await pedirSincronizacion(numero.id, token, "smb_app_state_sync");
-    await pedirSincronizacion(numero.id, token, "history");
   } catch (falla) {
     console.error(falla);
+    // El código del registro vale una sola vez.
     return "Meta no pudo conectar tu WhatsApp. Vuelve a conectarlo desde el principio.";
   }
 
-  const { error: errorAlGuardar } = await clienteAdmin().rpc("conectar_whatsapp", {
+  // Se guarda antes de suscribir y sincronizar: si la base rechaza el número, Meta no manda sus chats.
+  const { error } = await clienteAdmin().rpc("conectar_whatsapp", {
     en_tienda: tienda.id,
     waba_id: wabaId,
     numero_id: numero.id,
@@ -321,12 +316,85 @@ export async function conectarWhatsapp(codigo: string, wabaId: string) {
     whatsapp: `+${numero.display_phone_number.replace(/\D/g, "")}`,
     token,
   });
-  if (errorAlGuardar) {
+  if (error) {
     // El mensaje de la regla de formato es para el número que escribe el dueño: aquí lo eligió en Meta.
-    return errorAlGuardar.message.includes('"tiendas_whatsapp_formato"')
+    return error.message.includes('"tiendas_whatsapp_formato"')
       ? "Solo se pueden conectar números de Perú. Conecta el número de Perú que usas en tu app WhatsApp Business."
-      : mensajeDe(errorAlGuardar);
+      : mensajeDe(error);
   }
+  // Si Meta falla aquí, el panel muestra "Falta terminar" en lugar de este diálogo.
+  await terminarEnMeta(tienda.id, { waba_id: wabaId, numero_id: numero.id, sincronizadas: [] }, token);
   refresh();
   return null;
+}
+
+// "Terminar la conexión": lo que faltó después de guardarla, con el token guardado.
+export async function terminarConexion() {
+  const tienda = await tiendaDeLaSesion();
+  const admin = clienteAdmin();
+  const [{ data: conexion, error }, { data: token, error: errorDelToken }] = await Promise.all([
+    admin
+      .from("conexiones_whatsapp")
+      .select("waba_id, numero_id, sincronizadas")
+      .eq("tienda_id", tienda.id)
+      .eq("estado", "pendiente")
+      .maybeSingle(),
+    admin.rpc("token_de_whatsapp", { en_tienda: tienda.id }),
+  ]);
+  if (error) throw error;
+  if (errorDelToken) throw errorDelToken;
+  // Ya terminó en otra pestaña, o Meta la desconectó.
+  if (!conexion) {
+    refresh();
+    return null;
+  }
+  const terminada = await terminarEnMeta(tienda.id, conexion, token);
+  refresh();
+  return terminada ? null : "Meta no pudo terminar la conexión. Intenta de nuevo en unos minutos.";
+}
+
+// La regla de acceso solo deja ver la tienda del dueño con sesión.
+async function tiendaDeLaSesion() {
+  const supabase = await clienteSupabase();
+  const { data, error } = await supabase.from("tiendas").select("id").single();
+  if (error) throw error;
+  return data;
+}
+
+// Suscribe los avisos y pide las sincronizaciones que faltan; si Meta hace todo, la deja conectada.
+// Devuelve si terminó.
+async function terminarEnMeta(
+  tiendaId: number,
+  { waba_id, numero_id, sincronizadas }: { waba_id: string; numero_id: string; sincronizadas: string[] },
+  token: string,
+) {
+  const admin = clienteAdmin();
+  const guardar = async (cambio: object) => {
+    const { error } = await admin
+      .from("conexiones_whatsapp")
+      .update(cambio)
+      .eq("tienda_id", tiendaId)
+      // Si Meta la desconectó mientras tanto, queda desconectada.
+      .eq("estado", "pendiente");
+    if (error) throw error;
+  };
+  try {
+    await suscribirAvisos(waba_id, token);
+  } catch (falla) {
+    console.error(falla);
+    return false;
+  }
+  for (const tipo of SINCRONIZACIONES.filter((tipo) => !sincronizadas.includes(tipo))) {
+    try {
+      await pedirSincronizacion(numero_id, token, tipo);
+    } catch (falla) {
+      console.error(falla);
+      return false;
+    }
+    // Apenas Meta la acepta: no la acepta dos veces.
+    sincronizadas = [...sincronizadas, tipo];
+    await guardar({ sincronizadas });
+  }
+  await guardar({ estado: "conectado" });
+  return true;
 }

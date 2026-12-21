@@ -8,6 +8,8 @@ import {
   crearCuenta,
   dosDuenos,
   entrarComoDuenoConTienda,
+  fallaDeMeta,
+  linkNuevo,
   llamadasAMeta,
   llamadasAlSdk,
   prepararMeta,
@@ -53,6 +55,9 @@ test("un aviso sin firma válida recibe 401; con la firma de Meta, 200", async (
   expect((await enviarAviso(request, aviso, "sha256=" + "0".repeat(64))).status()).toBe(401);
   expect((await enviarAviso(request, aviso)).status()).toBe(200);
 });
+
+// La hora de un aviso de Meta, en segundos. Hacia arriba: no es anterior a una conexión de este mismo segundo.
+const ahora = () => Math.ceil(Date.now() / 1000);
 
 // El dueño abre el registro de Meta desde su panel, y Meta responde con el escenario.
 async function conectar(page: Page, escenario: EscenarioDeMeta) {
@@ -182,26 +187,53 @@ test("si el dueño conecta un número distinto del de su tienda, la tienda pasa 
   expect(url.origin + url.pathname).toBe(`https://wa.me/${otro.slice(1)}`);
 });
 
-test("si el número conectado ya es de otra tienda, o no es de Perú, el panel dice por qué y no conecta nada", async ({
+test("si el número ya es de otra tienda, o no es de Perú, o la cuenta ya está conectada a otra tienda, el panel dice por qué, no conecta nada y Meta no recibe la suscripción", async ({
   page,
 }) => {
   const tienda = await entrarComoDuenoConTienda(page);
   const deOtraTienda = `+51${whatsappNuevo()}`;
-  const { error } = await admin
+  const { data: otra, error } = await admin
     .from("tiendas")
-    .insert({ slug: `otra-${tienda.slug}`, whatsapp: deOtraTienda, dueno_id: (await crearCuenta()).id });
+    .insert({ slug: `otra-${tienda.slug}`, whatsapp: deOtraTienda, dueno_id: (await crearCuenta()).id })
+    .select("id")
+    .single();
   if (error) throw error;
+  // La otra tienda ya conectó su cuenta.
+  const suCuenta = await prepararMeta({ telefono: comoLoMuestraMeta(deOtraTienda) });
+  const { error: errorAlConectar } = await admin.rpc("conectar_whatsapp", {
+    en_tienda: otra.id,
+    waba_id: suCuenta.waba,
+    numero_id: suCuenta.numeroId,
+    whatsapp: deOtraTienda,
+    token: `token-de-${suCuenta.codigo}`,
+  });
+  if (errorAlConectar) throw errorAlConectar;
   const dialogo = page.getByRole("dialog", { name: "Conectar WhatsApp" });
 
-  await conectar(page, terminado(await prepararMeta({ telefono: comoLoMuestraMeta(deOtraTienda) })));
-  await expect(dialogo.getByRole("alert")).toHaveText("Ese número ya lo usa otra tienda.");
-
-  // Otro intento en el mismo diálogo, con un número de Argentina.
-  await simularRegistroDeMeta(page, terminado(await prepararMeta({ telefono: "+54 9 11 2345-6789" })));
-  await dialogo.getByRole("button", { name: "Continuar con Meta" }).click();
-  await expect(dialogo.getByRole("alert")).toHaveText(
-    "Solo se pueden conectar números de Perú. Conecta el número de Perú que usas en tu app WhatsApp Business.",
-  );
+  await simularRegistroDeMeta(page);
+  await page.getByRole("button", { name: "Conectar WhatsApp" }).click();
+  for (const [meta, mensaje] of [
+    [await prepararMeta({ telefono: comoLoMuestraMeta(deOtraTienda) }), "Ese número ya lo usa otra tienda."],
+    [
+      // Un número de Argentina.
+      await prepararMeta({ telefono: "+54 9 11 2345-6789" }),
+      "Solo se pueden conectar números de Perú. Conecta el número de Perú que usas en tu app WhatsApp Business.",
+    ],
+    [
+      await prepararMeta({ telefono: comoLoMuestraMeta(`+51${whatsappNuevo()}`), waba: suCuenta.waba }),
+      "Esa cuenta de WhatsApp ya está conectada a otra tienda.",
+    ],
+  ] as const) {
+    await simularRegistroDeMeta(page, terminado(meta));
+    await dialogo.getByRole("button", { name: "Continuar con Meta" }).click();
+    await expect(dialogo.getByRole("alert")).toHaveText(mensaje);
+    // Ni la suscripción ni las sincronizaciones: Meta mandaría los chats de un número que no se conectó.
+    const llamadas: { metodo: string; ruta: string }[] = await llamadasAMeta(meta.codigo);
+    expect(llamadas.map(({ metodo, ruta }) => `${metodo} ${ruta}`)).toEqual([
+      "GET /oauth/access_token",
+      `GET /${meta.waba}/phone_numbers`,
+    ]);
+  }
 
   const { data: guardada } = await admin
     .from("tiendas")
@@ -250,7 +282,7 @@ test("si el dueño cancela el registro, si Meta da un error, o si elige un núme
   expect(conexion).toEqual([]);
 });
 
-test("si Meta rechaza el código o falla una llamada, o se corta la conexión, el panel dice qué pasó, no guarda nada y se puede conectar de nuevo", async ({
+test("si Meta rechaza el código o no da el número, o se corta la conexión, el panel dice qué pasó, no guarda nada y se puede conectar de nuevo", async ({
   page,
 }) => {
   const tienda = await entrarComoDuenoConTienda(page);
@@ -264,12 +296,10 @@ test("si Meta rechaza el código o falla una llamada, o se corta la conexión, e
   };
 
   await conectar(page, terminado(await prepararMeta({ telefono, falla: "codigo" })));
-  for (const falla of ["numero", "suscripcion", "sincronizacion"]) {
-    await expect(aviso).toHaveText("Meta no pudo conectar tu WhatsApp. Vuelve a conectarlo desde el principio.");
-    await sinConexion();
-    await simularRegistroDeMeta(page, terminado(await prepararMeta({ telefono, falla })));
-    await dialogo.getByRole("button", { name: "Continuar con Meta" }).click();
-  }
+  await expect(aviso).toHaveText("Meta no pudo conectar tu WhatsApp. Vuelve a conectarlo desde el principio.");
+  await sinConexion();
+  await simularRegistroDeMeta(page, terminado(await prepararMeta({ telefono, falla: "numero" })));
+  await dialogo.getByRole("button", { name: "Continuar con Meta" }).click();
   await expect(aviso).toHaveText("Meta no pudo conectar tu WhatsApp. Vuelve a conectarlo desde el principio.");
   await sinConexion();
 
@@ -283,6 +313,40 @@ test("si Meta rechaza el código o falla una llamada, o se corta la conexión, e
   await simularRegistroDeMeta(page, terminado(await prepararMeta({ telefono })));
   await dialogo.getByRole("button", { name: "Continuar con Meta" }).click();
   await expect(page.getByRole("definition").filter({ hasText: telefono.replace(/ /g, "") })).toContainText("Conectado");
+});
+
+test("si Meta falla después de guardar la conexión, el panel muestra 'Falta terminar', y 'Terminar la conexión' hace solo lo que falta", async ({
+  page,
+}) => {
+  await entrarComoDuenoConTienda(page);
+  const otro = `+51${whatsappNuevo()}`;
+  const meta = await prepararMeta({ telefono: comoLoMuestraMeta(otro), falla: "suscripcion" });
+  await conectar(page, terminado(meta));
+
+  // La tienda ya usa el número conectado.
+  const whatsapp = page.getByRole("definition").filter({ hasText: otro });
+  await expect(whatsapp).toContainText("Falta terminar");
+  await expect(page.getByText("Meta no terminó de conectar tu WhatsApp.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Conectar WhatsApp" })).toHaveCount(0);
+
+  // Meta acepta la suscripción y los contactos, pero falla en el historial.
+  await fallaDeMeta(meta, "history");
+  const terminar = page.getByRole("button", { name: "Terminar la conexión" });
+  await terminar.click();
+  await expect(whatsapp.getByRole("alert")).toHaveText("Meta no pudo terminar la conexión. Intenta de nuevo en unos minutos.");
+  await expect(whatsapp).toContainText("Falta terminar");
+
+  await fallaDeMeta(meta);
+  await terminar.click();
+  await expect(whatsapp).toContainText("Conectado");
+  await expect(page.getByText("Meta te cobra a ti")).toBeVisible();
+  // Meta acepta cada sincronización una sola vez (el Meta falso rechaza la segunda): se pidió solo la que faltaba.
+  const llamadas: { ruta: string; cuerpo?: { sync_type: string } }[] = await llamadasAMeta(meta.codigo);
+  expect(llamadas.filter(({ ruta }) => ruta.endsWith("/smb_app_data")).map(({ cuerpo }) => cuerpo!.sync_type)).toEqual([
+    "smb_app_state_sync",
+    "history",
+    "history",
+  ]);
 });
 
 test("cuando el dueño se desconecta desde su app WhatsApp Business, Meta avisa y el panel muestra 'Desconectado' y deja conectar otra vez; un aviso sin firma no cambia nada", async ({
@@ -301,7 +365,7 @@ test("cuando el dueño se desconecta desde su app WhatsApp Business, Meta avisa 
     entry: [
       {
         id: "100200300400500",
-        time: 1765900000,
+        time: ahora(),
         changes: [
           {
             field: "account_update",
@@ -453,6 +517,14 @@ test("ni el botón, ni el aviso antes del registro, ni el estado conectado o des
   await expect(page.getByRole("button", { name: "Conectar WhatsApp" })).toBeVisible();
   expect(await anchoDePagina()).toBe(320);
   await numeroEnUnaLinea();
+
+  // Como queda si Meta falla después de guardar la conexión.
+  const { error } = await admin.from("conexiones_whatsapp").update({ estado: "pendiente" }).eq("tienda_id", tienda.id);
+  if (error) throw error;
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Terminar la conexión" })).toBeVisible();
+  expect(await anchoDePagina()).toBe(320);
+  await numeroEnUnaLinea();
 });
 
 test("ningún dueño puede leer un token, ni el suyo, ni ver, conectar o cambiar la conexión de otra tienda", async () => {
@@ -470,12 +542,17 @@ test("ningún dueño puede leer un token, ni el suyo, ni ver, conectar o cambiar
       token: `token-secreto-${tienda}`,
     });
     if (errorAlConectar) throw errorAlConectar;
+    const { error: errorAlTerminar } = await admin
+      .from("conexiones_whatsapp")
+      .update({ estado: "conectado" })
+      .eq("tienda_id", tienda);
+    if (errorAlTerminar) throw errorAlTerminar;
   }
 
   // De su conexión ve solo el estado.
   const { data: suya } = await comoDueno.from("conexiones_whatsapp").select("tienda_id, estado");
   expect(suya).toEqual([{ tienda_id: suTienda, estado: "conectado" }]);
-  for (const columnas of ["token_id", "waba_id", "numero_id", "*"]) {
+  for (const columnas of ["token_id", "waba_id", "numero_id", "sincronizadas", "*"]) {
     const { error } = await comoDueno.from("conexiones_whatsapp").select(columnas);
     expect(error?.code).toBe("42501");
   }
@@ -496,6 +573,7 @@ test("ningún dueño puede leer un token, ni el suyo, ni ver, conectar o cambiar
         whatsapp: "+51987000111",
         token: "token-del-dueno",
       }),
+      comoDueno.rpc("token_de_whatsapp", { en_tienda: tienda }),
     ];
     for (const { error } of await Promise.all(intentos)) expect(error?.code).toBe("42501");
   }
@@ -516,4 +594,125 @@ test("ningún dueño puede leer un token, ni el suyo, ni ver, conectar o cambiar
   );
   expect(tokenGuardado(suTienda)).toBe(`token-secreto-${suTienda}`);
   expect(tokenGuardado(otraTienda)).toBe(`token-secreto-${otraTienda}`);
+});
+
+test("si Meta desconecta la cuenta por un cambio de teléfono, el panel muestra 'Desconectado' hasta que Meta la reconecta", async ({
+  page,
+  request,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const meta = await prepararMeta({ telefono: comoLoMuestraMeta(tienda.whatsapp) });
+  await conectar(page, terminado(meta));
+  const whatsapp = page.getByRole("definition").filter({ hasText: tienda.whatsapp });
+  await expect(whatsapp).toContainText("Conectado");
+
+  // Como lo manda Meta: sin waba_info, y entry[].id es la cuenta.
+  const aviso = (event: string) => ({
+    object: "whatsapp_business_account",
+    entry: [{ id: meta.waba, time: ahora(), changes: [{ field: "account_update", value: { event } }] }],
+  });
+  expect((await enviarAviso(request, aviso("ACCOUNT_OFFBOARDED"))).status()).toBe(200);
+  await page.reload();
+  await expect(whatsapp).toContainText("Desconectado");
+
+  expect((await enviarAviso(request, aviso("ACCOUNT_RECONNECTED"))).status()).toBe(200);
+  await page.reload();
+  await expect(whatsapp).toContainText("Conectado");
+  await expect(whatsapp).not.toContainText("Desconectado");
+});
+
+test("un aviso de Meta de antes de la última conexión no la cambia", async ({ page, request }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const meta = await prepararMeta({ telefono: comoLoMuestraMeta(tienda.whatsapp) });
+  await conectar(page, terminado(meta));
+  const whatsapp = page.getByRole("definition").filter({ hasText: tienda.whatsapp });
+  await expect(whatsapp).toContainText("Conectado");
+
+  // Meta reintenta los avisos que no llegaron: este es de una hora antes de conectar.
+  const unaHoraAntes = Math.floor(Date.now() / 1000) - 3600;
+  const desconectado = {
+    object: "whatsapp_business_account",
+    entry: [
+      {
+        id: "100200300400500",
+        time: unaHoraAntes,
+        changes: [{ field: "account_update", value: { event: "PARTNER_REMOVED", waba_info: { waba_id: meta.waba } } }],
+      },
+    ],
+  };
+  expect((await enviarAviso(request, desconectado)).status()).toBe(200);
+  await page.reload();
+  await expect(whatsapp).toContainText("Conectado");
+  await expect(whatsapp).not.toContainText("Desconectado");
+});
+
+test("si el registro de Meta no carga, el diálogo lo dice, y al abrirlo otra vez se intenta de nuevo", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const dialogo = page.getByRole("dialog", { name: "Conectar WhatsApp" });
+  // Por ejemplo, un bloqueador de anuncios.
+  await page.route("https://connect.facebook.net/**", (ruta) => ruta.abort());
+  await page.getByRole("button", { name: "Conectar WhatsApp" }).click();
+  await expect(dialogo.getByRole("alert")).toHaveText(
+    "No pudimos abrir el registro de Meta. Revisa tu conexión e intenta de nuevo.",
+  );
+  await expect(dialogo.getByRole("button", { name: "Continuar con Meta" })).toBeDisabled();
+  await dialogo.getByRole("button", { name: "Cancelar" }).click();
+
+  await conectar(page, terminado(await prepararMeta({ telefono: comoLoMuestraMeta(tienda.whatsapp) })));
+  await expect(page.getByRole("definition").filter({ hasText: tienda.whatsapp })).toContainText("Conectado");
+});
+
+test("si Meta da el código pero no avisa qué cuenta se conectó, el diálogo dice que no se conectó", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const meta = await prepararMeta({ telefono: comoLoMuestraMeta(tienda.whatsapp) });
+  await conectar(page, { codigo: meta.codigo });
+
+  await expect(page.getByRole("dialog", { name: "Conectar WhatsApp" }).getByRole("alert")).toHaveText(
+    "Meta no pudo terminar el registro. Tu WhatsApp no se conectó: intenta de nuevo.",
+    { timeout: 10_000 },
+  );
+  expect(await llamadasAMeta(meta.codigo)).toEqual([]);
+});
+
+test("si el dueño corrige un error dentro de la ventana de Meta y termina el registro, se conecta", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  const meta = await prepararMeta({ telefono: comoLoMuestraMeta(tienda.whatsapp) });
+  const error = { event: "ERROR", data: { error_message: "Something went wrong", error_code: "524126" } };
+  await conectar(page, { evento: [error, terminado(meta).evento], codigo: meta.codigo });
+
+  await expect(page.getByRole("definition").filter({ hasText: tienda.whatsapp })).toContainText("Conectado");
+});
+
+test("mientras la ventana de Meta está abierta, 'Continuar con Meta' no abre otra", async ({ page }) => {
+  await entrarComoDuenoConTienda(page);
+  // La ventana de Meta queda abierta.
+  await conectar(page, null);
+
+  await expect(
+    page.getByRole("dialog", { name: "Conectar WhatsApp" }).getByRole("button", { name: "Continuar con Meta" }),
+  ).toBeDisabled();
+});
+
+test("si se borra la cuenta del dueño, su token de Meta se borra de Vault", async () => {
+  const cuenta = await crearCuenta();
+  const whatsapp = `+51${whatsappNuevo()}`;
+  const { data: tienda, error } = await admin
+    .from("tiendas")
+    .insert({ slug: linkNuevo(), whatsapp, dueno_id: cuenta.id })
+    .select("id")
+    .single();
+  if (error) throw error;
+  const token = `token-${crypto.randomUUID()}`;
+  const { error: errorAlConectar } = await admin.rpc("conectar_whatsapp", {
+    en_tienda: tienda.id,
+    waba_id: String(tienda.id) + "000555666",
+    numero_id: String(tienda.id) + "000777888",
+    whatsapp,
+    token,
+  });
+  if (errorAlConectar) throw errorAlConectar;
+  expect(secretosCon(token)).toBe(1);
+
+  await borrarCuentasCreadas();
+  expect(secretosCon(token)).toBe(0);
 });

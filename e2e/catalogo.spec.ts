@@ -858,3 +858,33 @@ test("el carrito y el mensaje de WhatsApp usan los precios rebajados, en cada l�
     "Hola, quiero hacer este pedido:\n- 2 x Polo: S/ 18518.26\n- 1 x Gorra (Roja): S/ 20.00\nTotal: S/ 18538.26",
   );
 });
+
+test("si el dueño quita la variante o la categoría que el cliente eligió, al volver al catálogo dentro de la app se ve sin elegir", async ({
+  page,
+}) => {
+  const slug = await tiendaCon({ nombre: "Polo", descripcion: "Algodón", variantes: ["Rojo", "Azul"], categorias: ["Polos", "Verano"] });
+  await page.goto(`/${slug}`);
+  const polo = page.getByRole("article").filter({ hasText: "Polo" });
+  await polo.getByRole("radio", { name: "Rojo", exact: true }).check();
+  await page.getByRole("radio", { name: "Polos" }).check();
+
+  // Sale a la portada y vuelve dentro de la app: Next conserva el catálogo oculto, con lo elegido. El
+  // catálogo no tiene links a otra página: se usa el router de Next, que está en window para depurar.
+  const irA = (direccion: string) =>
+    page.evaluate((direccion) => (window as unknown as { next: { router: { push(d: string): void } } }).next.router.push(direccion), direccion);
+  await irA("/");
+  await expect(page).toHaveURL("/");
+  const { data: tienda, error } = await admin.from("tiendas").select("id, productos (id)").eq("slug", slug).single();
+  if (error) throw error;
+  const [{ error: errorVariante }, { error: errorCategoria }] = await Promise.all([
+    admin.from("variantes").delete().eq("producto_id", tienda.productos[0].id).eq("nombre", "Rojo"),
+    admin.from("categorias").delete().eq("tienda_id", tienda.id).eq("nombre", "Polos"),
+  ]);
+  if (errorVariante) throw errorVariante;
+  if (errorCategoria) throw errorCategoria;
+  await irA(`/${slug}`);
+
+  await expect(polo).toBeVisible();
+  await expect(polo.getByRole("radio", { name: "Azul", exact: true })).not.toBeChecked();
+  await expect(page.getByRole("radio", { name: "Todas" })).toBeChecked();
+});

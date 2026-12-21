@@ -2529,3 +2529,24 @@ test("con su sesión, un dueño no puede editar un producto de otra tienda, sus 
     .single();
   expect(queda).toEqual({ nombre: "Polo", precio_centimos: 3500, variantes: [{ nombre: "Rojo" }], categorias: [{ nombre: "Polos" }] });
 });
+
+test("si el dueño sale del panel con un diálogo abierto y vuelve, el diálogo está cerrado y se abre bien", async ({
+  page,
+}) => {
+  await entrarComoDuenoConTienda(page);
+  const dialogo = page.getByRole("dialog", { name: "Agregar producto" });
+  await page.getByRole("button", { name: "Agregar producto" }).click();
+  await expect(dialogo).toBeVisible();
+
+  // Atrás y Adelante: Next conserva el panel oculto, con el diálogo como estaba.
+  await page.goBack();
+  await expect(page).toHaveURL("/entrar");
+  await page.goForward();
+  await expect(page).toHaveURL("/panel");
+  await expect(dialogo).toBeHidden();
+
+  await page.getByRole("button", { name: "Agregar producto" }).click();
+  await expect(dialogo).toBeVisible();
+  // Modal: tapa el panel, que no se puede tocar mientras está abierto.
+  expect(await dialogo.evaluate((elemento) => elemento.matches(":modal"))).toBe(true);
+});

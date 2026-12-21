@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, useTransition, type FormEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { errorDeMonto } from "@/lib/descuento";
 import { avisoDeFalla } from "@/lib/supabase/navegador";
 import { descuentoDeCategoria } from "./acciones";
@@ -18,6 +18,11 @@ export function DescuentoCategoria({
 }) {
   const idTitulo = useId();
   const dialogo = useRef<HTMLDialogElement>(null);
+  // Next conserva el panel oculto al salir, y al volver el diálogo ya no sería modal.
+  useLayoutEffect(() => {
+    const elemento = dialogo.current;
+    return () => elemento?.close();
+  }, []);
   // Cada vez que se abre, el formulario empieza de nuevo, sin lo que quedó de la vez anterior.
   const [vez, setVez] = useState(0);
 

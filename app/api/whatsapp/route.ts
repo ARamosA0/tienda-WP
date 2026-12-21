@@ -25,15 +25,29 @@ export async function POST(request: Request) {
   const aviso = JSON.parse(cuerpo.toString());
   for (const entrada of aviso.entry ?? []) {
     for (const { field, value } of entrada.changes ?? []) {
-      // El dueño se desconectó desde su app WhatsApp Business. entrada.id es su portafolio, no la cuenta.
-      if (field === "account_update" && value?.event === "PARTNER_REMOVED") {
-        const { error } = await clienteAdmin()
-          .from("conexiones_whatsapp")
-          .update({ estado: "desconectado" })
-          .eq("waba_id", String(value.waba_info?.waba_id));
-        if (error) throw error;
-      }
+      const estado = field === "account_update" && ESTADOS.get(value?.event);
+      if (!estado) continue;
+      // PARTNER_REMOVED trae la cuenta en waba_info, y su entrada.id es el portafolio. En los otros, entrada.id
+      // es la cuenta.
+      let cambio = clienteAdmin()
+        .from("conexiones_whatsapp")
+        .update({ estado })
+        .eq("waba_id", String(value.waba_info?.waba_id ?? entrada.id))
+        // Meta reintenta los avisos que no llegaron: uno de antes de la última conexión no cuenta.
+        .lt("conectada_en", new Date((entrada.time ?? Date.now() / 1000) * 1000).toISOString());
+      // La reconexión es después de un cambio de teléfono: no termina una conexión pendiente.
+      if (estado === "conectado") cambio = cambio.eq("estado", "desconectado");
+      const { error } = await cambio;
+      if (error) throw error;
     }
   }
   return new Response(null);
 }
+
+const ESTADOS = new Map([
+  // El dueño se desconectó desde su app WhatsApp Business.
+  ["PARTNER_REMOVED", "desconectado"],
+  // Por un cambio de teléfono: Meta la reconecta sola en unos minutos.
+  ["ACCOUNT_OFFBOARDED", "desconectado"],
+  ["ACCOUNT_RECONNECTED", "conectado"],
+]);
