@@ -53,7 +53,7 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 
 - Solo Perú. Precios en soles (PEN).
 - Cada cuenta tiene una sola tienda, y solo la maneja el dueño.
-- Cada número de WhatsApp pertenece a una sola tienda.
+- Cada número de WhatsApp pertenece a una sola tienda. Si otra tienda lo escribió al crearse, pasa a la que lo conecta con Meta.
 - El dueño se registra con correo y contraseña, o con Google.
 - Cada tienda tiene su propio link dentro de la plataforma (por ejemplo, `plataforma.com/mi-tienda`). No hay directorio de tiendas.
 - El cliente compra como invitado.
