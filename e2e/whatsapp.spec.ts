@@ -187,7 +187,7 @@ test("si el dueño conecta un número distinto del de su tienda, la tienda pasa 
   expect(url.origin + url.pathname).toBe(`https://wa.me/${otro.slice(1)}`);
 });
 
-test("si el número ya es de otra tienda, o no es de Perú, o la cuenta ya está conectada a otra tienda, el panel dice por qué, no conecta nada y Meta no recibe la suscripción", async ({
+test("si el número no es de Perú, o la cuenta ya está conectada a otra tienda, el panel dice por qué, no conecta nada y Meta no recibe la suscripción", async ({
   page,
 }) => {
   const tienda = await entrarComoDuenoConTienda(page);
@@ -213,7 +213,6 @@ test("si el número ya es de otra tienda, o no es de Perú, o la cuenta ya está
   await simularRegistroDeMeta(page);
   await page.getByRole("button", { name: "Conectar WhatsApp" }).click();
   for (const [meta, mensaje] of [
-    [await prepararMeta({ telefono: comoLoMuestraMeta(deOtraTienda) }), "Ese número ya lo usa otra tienda."],
     [
       // Un número de Argentina.
       await prepararMeta({ telefono: "+54 9 11 2345-6789" }),
@@ -241,6 +240,29 @@ test("si el número ya es de otra tienda, o no es de Perú, o la cuenta ya está
     .eq("id", tienda.id)
     .single();
   expect(guardada).toEqual({ whatsapp: tienda.whatsapp, conexiones_whatsapp: null });
+});
+
+test("si el número que se conecta lo usa otra tienda, pasa a la tienda que lo comprobó con Meta, y la otra queda sin número y desconectada", async ({
+  page,
+}) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  // Otra tienda escribió ese número al crearse, y hasta lo conectó: Meta deja un número en una sola cuenta,
+  // así que la conexión que vale es la última que Meta comprobó.
+  const { tienda: otra, whatsapp: suNumero } = await tiendaConectada();
+
+  await conectar(page, terminado(await prepararMeta({ telefono: comoLoMuestraMeta(suNumero) })));
+  await expect(page.getByRole("definition").filter({ hasText: suNumero })).toContainText("Conectado");
+
+  const { data: guardadas } = await admin
+    .from("tiendas")
+    .select("id, whatsapp, conexiones_whatsapp (estado)")
+    .in("id", [tienda.id, otra.id]);
+  expect(guardadas).toEqual(
+    expect.arrayContaining([
+      { id: tienda.id, whatsapp: suNumero, conexiones_whatsapp: { estado: "conectado" } },
+      { id: otra.id, whatsapp: null, conexiones_whatsapp: { estado: "desconectado" } },
+    ]),
+  );
 });
 
 test("si el dueño cancela el registro, si Meta da un error, o si elige un número que no está en la app WhatsApp Business, el panel dice qué pasó y no conecta nada", async ({
@@ -836,7 +858,7 @@ test("si el mismo aviso llega dos veces, se responde una sola vez", async ({ req
   expect(llamadas.filter(({ ruta }) => ruta === `/${meta.numeroId}/messages`)).toHaveLength(1);
 });
 
-test("si Meta falla al enviar, la ruta responde con error y no deja el mensaje como respondido; cuando Meta reintenta, se responde", async ({
+test("si Meta falla al enviar con un error pasajero, la ruta responde con error y no deja el mensaje como respondido; cuando Meta reintenta, se responde", async ({
   request,
 }) => {
   const { whatsapp, meta } = await tiendaConectada();
@@ -896,4 +918,130 @@ test("ningún dueño puede ver ni cambiar las respuestas guardadas, con o sin se
     .select("mensaje_id")
     .in("mensaje_id", [idDe(suTienda), idDe(otraTienda), `wamid.otro-${suTienda}`, `wamid.otro-${otraTienda}`]);
   expect(guardadas?.map(({ mensaje_id }) => mensaje_id).sort()).toEqual([idDe(suTienda), idDe(otraTienda)].sort());
+});
+
+// Un aviso de Meta sobre la cuenta de la tienda (account_update), a esa hora en segundos.
+const avisoDeCuenta = (meta: { waba: string }, event: string, time: number) => ({
+  object: "whatsapp_business_account",
+  entry: [{ id: meta.waba, time, changes: [{ field: "account_update", value: { event } }] }],
+});
+const estadoDe = async (tiendaId: number) =>
+  (await admin.from("conexiones_whatsapp").select("estado").eq("tienda_id", tiendaId).single()).data?.estado;
+
+test("un aviso de Meta más viejo que el último que se aplicó no cambia la conexión", async ({ request }) => {
+  const { tienda, meta } = await tiendaConectada();
+  // Meta desconectó la cuenta por un cambio de teléfono y la reconectó, pero el aviso de la desconexión dio
+  // error y Meta lo reintenta después del de la reconexión.
+  expect((await enviarAviso(request, avisoDeCuenta(meta, "ACCOUNT_RECONNECTED", ahora() + 200))).status()).toBe(200);
+  expect((await enviarAviso(request, avisoDeCuenta(meta, "ACCOUNT_OFFBOARDED", ahora() + 100))).status()).toBe(200);
+
+  expect(await estadoDe(tienda.id)).toBe("conectado");
+});
+
+test("un cambio de teléfono no termina una conexión pendiente", async ({ request }) => {
+  const { tienda, meta } = await tiendaConectada();
+  const { error } = await admin.from("conexiones_whatsapp").update({ estado: "pendiente" }).eq("tienda_id", tienda.id);
+  if (error) throw error;
+
+  for (const evento of ["ACCOUNT_OFFBOARDED", "ACCOUNT_RECONNECTED"]) {
+    expect((await enviarAviso(request, avisoDeCuenta(meta, evento, ahora()))).status()).toBe(200);
+  }
+  // Le falta terminar con Meta: el panel sigue mostrando "Terminar la conexión".
+  expect(await estadoDe(tienda.id)).toBe("pendiente");
+});
+
+test("si Meta repite el aviso mientras el primero todavía se está enviando, la ruta responde con error para que Meta lo reintente, y se responde una sola vez", async ({
+  request,
+}) => {
+  const { whatsapp, meta } = await tiendaConectada();
+  const aviso = avisoDeMensajes(meta, whatsapp, [textoDeCliente(CARRITO)]);
+  await fallaDeMeta(meta, "lento");
+
+  const primero = enviarAviso(request, aviso);
+  // El primer envío ya llegó a Meta, que tarda en responder.
+  await expect.poll(async () => (await llamadasAMeta(meta.codigo)).length).toBe(1);
+  // Si el primero falla después, Meta tiene que volver a mandar el aviso.
+  expect((await enviarAviso(request, aviso)).status()).toBe(500);
+  expect((await primero).status()).toBe(200);
+
+  const llamadas: { ruta: string }[] = await llamadasAMeta(meta.codigo);
+  expect(llamadas.filter(({ ruta }) => ruta === `/${meta.numeroId}/messages`)).toHaveLength(1);
+});
+
+test("si un intento de responder se cortó sin terminar, el aviso que llega pasado un minuto lo responde", async ({
+  request,
+}) => {
+  const { tienda, whatsapp, meta } = await tiendaConectada();
+  const mensaje = textoDeCliente(CARRITO);
+  // Como si la función se hubiera cortado hace 2 minutos, mientras enviaba: el mensaje quedó tomado.
+  const { error } = await admin.from("respuestas_automaticas").insert({
+    mensaje_id: mensaje.id,
+    tienda_id: tienda.id,
+    enviada: false,
+    intento_en: new Date(Date.now() - 2 * 60_000).toISOString(),
+  });
+  if (error) throw error;
+
+  expect((await enviarAviso(request, avisoDeMensajes(meta, whatsapp, [mensaje]))).status()).toBe(200);
+  const llamadas: { ruta: string }[] = await llamadasAMeta(meta.codigo);
+  expect(llamadas.filter(({ ruta }) => ruta === `/${meta.numeroId}/messages`)).toHaveLength(1);
+});
+
+test("un cliente recibe una sola respuesta automática cada 10 minutos en una tienda, y otro cliente recibe la suya", async ({
+  request,
+}) => {
+  const { tienda, whatsapp, meta } = await tiendaConectada();
+  const enviosAMeta = async () =>
+    ((await llamadasAMeta(meta.codigo)) as { ruta: string }[]).filter(({ ruta }) => ruta === `/${meta.numeroId}/messages`);
+  // Cualquiera puede mandar muchos textos que empiezan como el carrito, y Meta le cobra al dueño las respuestas.
+  const aviso = avisoDeMensajes(meta, whatsapp, [textoDeCliente(CARRITO), textoDeCliente(CARRITO)]);
+  expect((await enviarAviso(request, aviso)).status()).toBe(200);
+  expect(await enviosAMeta()).toHaveLength(1);
+
+  const otroCliente = { ...textoDeCliente(CARRITO), from: "51955666777", from_user_id: "PE.88812208655302741000" };
+  expect((await enviarAviso(request, avisoDeMensajes(meta, whatsapp, [otroCliente]))).status()).toBe(200);
+  expect(await enviosAMeta()).toHaveLength(2);
+
+  // Pasan 11 minutos desde la respuesta al primer cliente.
+  const { error } = await admin
+    .from("respuestas_automaticas")
+    .update({ intento_en: new Date(Date.now() - 11 * 60_000).toISOString() })
+    .eq("tienda_id", tienda.id);
+  if (error) throw error;
+  expect((await enviarAviso(request, avisoDeMensajes(meta, whatsapp, [textoDeCliente(CARRITO)]))).status()).toBe(200);
+  expect(await enviosAMeta()).toHaveLength(3);
+});
+
+test("si falla un cambio de un aviso, los demás cambios del aviso se hacen, y la ruta responde con error para que Meta lo reintente", async ({
+  request,
+}) => {
+  const conFalla = await tiendaConectada();
+  const otra = await tiendaConectada();
+  await fallaDeMeta(conFalla.meta, "mensaje");
+  // Meta junta en un aviso cambios de varias cuentas.
+  const aviso = {
+    object: "whatsapp_business_account",
+    entry: [
+      ...avisoDeMensajes(conFalla.meta, conFalla.whatsapp, [textoDeCliente(CARRITO)]).entry,
+      ...avisoDeMensajes(otra.meta, otra.whatsapp, [textoDeCliente(CARRITO)]).entry,
+      ...avisoDeCuenta(otra.meta, "ACCOUNT_OFFBOARDED", ahora()).entry,
+    ],
+  };
+
+  expect((await enviarAviso(request, aviso)).status()).toBe(500);
+  const llamadas: { ruta: string }[] = await llamadasAMeta(otra.meta.codigo);
+  expect(llamadas.filter(({ ruta }) => ruta === `/${otra.meta.numeroId}/messages`)).toHaveLength(1);
+  expect(await estadoDe(otra.tienda.id)).toBe("desconectado");
+});
+
+test("si Meta rechaza la respuesta con un error que no se arregla reintentando, la ruta responde 200 y Meta no reintenta el aviso", async ({
+  request,
+}) => {
+  const { whatsapp, meta } = await tiendaConectada();
+  // Por ejemplo, pasaron 24 horas desde el último mensaje del cliente: reintentar no sirve.
+  await fallaDeMeta(meta, "mensaje permanente");
+
+  expect((await enviarAviso(request, avisoDeMensajes(meta, whatsapp, [textoDeCliente(CARRITO)]))).status()).toBe(200);
+  const llamadas: { ruta: string }[] = await llamadasAMeta(meta.codigo);
+  expect(llamadas.filter(({ ruta }) => ruta === `/${meta.numeroId}/messages`)).toHaveLength(1);
 });

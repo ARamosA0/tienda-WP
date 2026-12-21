@@ -19,7 +19,8 @@ const mensajes: Record<string, string> = {
   tiendas_slug_key: "Ese link ya está en uso.",
   tiendas_slug_reservado: "Ese link no está disponible.",
   tiendas_slug_formato: "El link solo puede tener minúsculas sin tildes, números y guiones.",
-  tiendas_whatsapp_key: "Ese número ya lo usa otra tienda.",
+  tiendas_whatsapp_key:
+    "Ese número ya lo usa otra tienda. Si es tuyo, crea tu tienda con otro número y conecta tu WhatsApp: el número pasa a tu tienda.",
   conexiones_whatsapp_waba_id_key: "Esa cuenta de WhatsApp ya está conectada a otra tienda.",
   tiendas_whatsapp_formato:
     "Escribe un celular de 9 dígitos que empiece con 9, o un fijo de 8 con el código de su ciudad.",

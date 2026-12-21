@@ -12,11 +12,22 @@ async function llamar(ruta: string, { token, cuerpo }: { token?: string; cuerpo?
       ...(cuerpo && { "content-type": "application/json" }),
     },
     body: cuerpo && JSON.stringify(cuerpo),
+    // Antes del minuto en que se retoma una respuesta automática que quedó a medias (tomar_respuesta_automatica).
+    signal: AbortSignal.timeout(10_000),
   });
   const datos = await respuesta.json();
   // Sin la consulta en el mensaje: lleva el secreto de la app.
-  if (!respuesta.ok) throw new Error(`Meta respondió ${respuesta.status} a ${ruta.split("?")[0]}: ${datos.error?.message}`);
+  const mensaje = `Meta respondió ${respuesta.status} a ${ruta.split("?")[0]}: ${datos.error?.message}`;
+  if (!respuesta.ok) throw Object.assign(new Error(mensaje), { codigo: datos.error?.code as number | undefined });
   return datos;
+}
+
+// Los errores que Meta pide reintentar (cloud-api/support/error-codes y graph-api/guides/error-handling). Los
+// demás se corrigen, no se reintentan. Sin código (se cortó, o Meta no respondió), se reintenta.
+const PASAJEROS = new Set([1, 2, 4, 17, 341, 368, 80007, 130429, 131000, 131016, 131056, 133015]);
+export function esPasajero(falla: unknown) {
+  const codigo = (falla as { codigo?: number } | null)?.codigo;
+  return codigo === undefined || PASAJEROS.has(codigo);
 }
 
 // El código del registro de Meta, que vale 5 minutos, por el token de la tienda.

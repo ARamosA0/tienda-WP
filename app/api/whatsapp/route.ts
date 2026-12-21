@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { INICIO_DEL_CARRITO } from "@/lib/carrito";
 import { firmaValida } from "@/lib/firma";
-import { enviarTexto } from "@/lib/meta";
+import { enviarTexto, esPasajero } from "@/lib/meta";
 import { clienteAdmin } from "@/lib/supabase/admin";
 
 // Avisos de Meta (webhooks) para los números de WhatsApp conectados.
@@ -11,6 +11,8 @@ export function GET(request: NextRequest) {
   const parametros = request.nextUrl.searchParams;
   if (
     parametros.get("hub.mode") !== "subscribe" ||
+    // Sin el token configurado, un token vacío sería igual a él.
+    !process.env.META_VERIFY_TOKEN ||
     parametros.get("hub.verify_token") !== process.env.META_VERIFY_TOKEN
   ) {
     return new Response(null, { status: 403 });
@@ -21,30 +23,36 @@ export function GET(request: NextRequest) {
 // Cada aviso viene firmado con el secreto de la app. Sin una firma válida no se lee nada.
 export async function POST(request: Request) {
   const cuerpo = Buffer.from(await request.arrayBuffer());
-  if (!firmaValida(cuerpo, request.headers.get("x-hub-signature-256"), process.env.META_APP_SECRET!)) {
+  if (!firmaValida(cuerpo, request.headers.get("x-hub-signature-256"), process.env.META_APP_SECRET)) {
     return new Response(null, { status: 401 });
   }
   const aviso = JSON.parse(cuerpo.toString());
+  let fallo = false;
   for (const entrada of aviso.entry ?? []) {
     for (const { field, value } of entrada.changes ?? []) {
-      if (field === "messages") await responderCarritos(value);
-      const estado = field === "account_update" && ESTADOS.get(value?.event);
-      if (!estado) continue;
-      // PARTNER_REMOVED trae la cuenta en waba_info, y su entrada.id es el portafolio. En los otros, entrada.id
-      // es la cuenta.
-      let cambio = clienteAdmin()
-        .from("conexiones_whatsapp")
-        .update({ estado })
-        .eq("waba_id", String(value.waba_info?.waba_id ?? entrada.id))
-        // Meta reintenta los avisos que no llegaron: uno de antes de la última conexión no cuenta.
-        .lt("conectada_en", new Date((entrada.time ?? Date.now() / 1000) * 1000).toISOString());
-      // La reconexión es después de un cambio de teléfono: no termina una conexión pendiente.
-      if (estado === "conectado") cambio = cambio.eq("estado", "desconectado");
-      const { error } = await cambio;
-      if (error) throw error;
+      // Un aviso junta cambios de varias tiendas: uno que falla no frena los demás.
+      try {
+        if (field === "messages") await responderCarritos(value);
+        if (field === "account_update" && EVENTOS_DE_CUENTA.has(value?.event)) await avisoDeCuenta(entrada, value);
+      } catch (falla) {
+        console.error(falla);
+        fallo = true;
+      }
     }
   }
-  return new Response(null);
+  // Con un error, Meta reintenta todo el aviso: lo que ya se hizo no se repite.
+  return new Response(null, { status: fallo ? 500 : 200 });
+}
+
+async function avisoDeCuenta(entrada: { id: string; time?: number }, value: { event: string; waba_info?: { waba_id: string } }) {
+  const { error } = await clienteAdmin().rpc("aviso_de_cuenta_whatsapp", {
+    // PARTNER_REMOVED trae la cuenta en waba_info, y su entrada.id es el portafolio. En los otros, entrada.id
+    // es la cuenta.
+    cuenta: String(value.waba_info?.waba_id ?? entrada.id),
+    evento: value.event,
+    aviso_en: new Date((entrada.time ?? Date.now() / 1000) * 1000).toISOString(),
+  });
+  if (error) throw error;
 }
 
 type Mensaje = { id: string; from?: string; from_user_id: string; type: string; text?: { body?: string } };
@@ -71,11 +79,15 @@ async function responderCarritos(value: { metadata?: { phone_number_id?: string 
   if (errorDelToken) throw errorDelToken;
   for (const mensaje of carritos) {
     // Meta puede mandar el mismo aviso más de una vez: se responde una sola.
-    const { error: errorAlGuardar } = await admin
-      .from("respuestas_automaticas")
-      .insert({ mensaje_id: String(mensaje.id), tienda_id: conexion.tienda_id });
-    if (errorAlGuardar?.code === "23505") continue;
-    if (errorAlGuardar) throw errorAlGuardar;
+    const { data: toma, error: errorAlTomar } = await admin.rpc("tomar_respuesta_automatica", {
+      mensaje: String(mensaje.id),
+      en_tienda: conexion.tienda_id,
+      de_cliente: mensaje.from_user_id ?? mensaje.from,
+    });
+    if (errorAlTomar) throw errorAlTomar;
+    if (toma === "respondido" || toma === "limite") continue;
+    // Si ese intento falla, Meta tiene que volver a mandar el aviso.
+    if (toma === "respondiendo") throw new Error(`Otro intento está respondiendo el mensaje ${mensaje.id}`);
     try {
       // Si el cliente usa un nombre de usuario, Meta puede no mandar su número: queda su id de usuario.
       const para = mensaje.from ? { to: mensaje.from } : { recipient: mensaje.from_user_id };
@@ -84,17 +96,23 @@ async function responderCarritos(value: { metadata?: { phone_number_id?: string 
       // Sin el id guardado, se responde cuando Meta reintente el aviso: lo reintenta si la ruta da error.
       const { error } = await admin.from("respuestas_automaticas").delete().eq("mensaje_id", String(mensaje.id));
       if (error) console.error(error);
+      // Reintentar no la arregla (por ejemplo, pasaron 24 horas desde el mensaje del cliente).
+      if (!esPasajero(falla)) {
+        console.error(falla);
+        continue;
+      }
       throw falla;
     }
+    const { error: errorAlMarcar } = await admin
+      .from("respuestas_automaticas")
+      .update({ enviada: true })
+      .eq("mensaje_id", String(mensaje.id));
+    // Sin error: la respuesta ya salió, y un reintento de Meta la mandaría otra vez.
+    if (errorAlMarcar) console.error(errorAlMarcar);
   }
 }
 
 const RESPUESTA = "¡Gracias! Recibimos tu pedido. Te escribimos pronto por aquí para coordinar el envío y el pago.";
 
-const ESTADOS = new Map([
-  // El dueño se desconectó desde su app WhatsApp Business.
-  ["PARTNER_REMOVED", "desconectado"],
-  // Por un cambio de teléfono: Meta la reconecta sola en unos minutos.
-  ["ACCOUNT_OFFBOARDED", "desconectado"],
-  ["ACCOUNT_RECONNECTED", "conectado"],
-]);
+// Los que cambian el estado de la conexión (aviso_de_cuenta_whatsapp, en la base).
+const EVENTOS_DE_CUENTA = new Set(["PARTNER_REMOVED", "ACCOUNT_OFFBOARDED", "ACCOUNT_RECONNECTED"]);

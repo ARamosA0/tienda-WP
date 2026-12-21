@@ -17,3 +17,10 @@ test("la firma de un aviso es válida solo si es el HMAC SHA-256 del cuerpo tal 
   expect(firmaValida(cuerpo, "", secreto)).toBe(false);
   expect(firmaValida(cuerpo, null, secreto)).toBe(false);
 });
+
+test("sin el secreto de la app, ninguna firma es válida, tampoco la que se calcula con un secreto vacío", () => {
+  // Calculada aparte, con: printf '%s' '<cuerpo>' | openssl dgst -sha256 -hmac ''
+  const conSecretoVacio = "sha256=eb19655d4f5a6ce6cbc9660f169f902bc6d5eef829309f52abc2848e47265f18";
+  expect(firmaValida(cuerpo, conSecretoVacio, "")).toBe(false);
+  expect(firmaValida(cuerpo, conSecretoVacio, undefined)).toBe(false);
+});

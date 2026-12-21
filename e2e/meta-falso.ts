@@ -3,7 +3,8 @@ import { createServer } from "node:http";
 // Meta falso para las pruebas (META_GRAPH_URL): responde como la API de Meta y guarda lo que recibe.
 // Cada prueba registra su escenario con un código de registro propio, así las pruebas en paralelo no
 // se mezclan. falla: la llamada que responde con un error ("codigo", "numero", "suscripcion", "mensaje", o
-// la sincronización: "smb_app_state_sync" o "history").
+// la sincronización: "smb_app_state_sync" o "history"). "mensaje" es un error que Meta pide reintentar, y
+// "mensaje permanente", uno que no (pasaron 24 horas). Con "lento", el envío de un mensaje tarda 2 segundos.
 type Escenario = { codigo: string; waba: string; numeroId: string; telefono: string; falla?: string };
 const escenarios = new Map<string, Escenario>();
 const llamadas = new Map<string, object[]>();
@@ -71,7 +72,11 @@ createServer(async (pedido, respuesta) => {
     return responder(200, { success: true });
   }
   if (llamada === `POST /${escenario.numeroId}/messages`) {
-    if (escenario.falla === "mensaje") return responder(400, ERROR);
+    if (escenario.falla === "mensaje") return responder(500, { error: { message: "Error de prueba", code: 131000 } });
+    if (escenario.falla === "mensaje permanente") {
+      return responder(400, { error: { message: "Re-engagement message", code: 131047 } });
+    }
+    if (escenario.falla === "lento") await new Promise((listo) => setTimeout(listo, 2000));
     const { to } = JSON.parse(cuerpo);
     return responder(200, {
       messaging_product: "whatsapp",

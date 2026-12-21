@@ -173,7 +173,7 @@ test("crear otra tienda desde una pestaña vieja muestra que ya tienes una", asy
   ).toBeVisible();
 });
 
-test("un WhatsApp que ya usa otra tienda muestra 'Ese número ya lo usa otra tienda'", async ({
+test("un WhatsApp que ya usa otra tienda muestra que ya lo usa, y cómo pasarlo a su tienda si es suyo", async ({
   page,
 }) => {
   await registrarDueno(page);
@@ -181,7 +181,12 @@ test("un WhatsApp que ya usa otra tienda muestra 'Ese número ya lo usa otra tie
   // Es el número de tienda-demo (supabase/seed.sql).
   await enviarTienda(page, linkNuevo(), "987654321");
 
-  await expect(page.getByText("Ese número ya lo usa otra tienda.")).toBeVisible();
+  await expect(
+    page.getByText(
+      "Ese número ya lo usa otra tienda. Si es tuyo, crea tu tienda con otro número y conecta tu WhatsApp: el número pasa a tu tienda.",
+      { exact: true },
+    ),
+  ).toBeVisible();
   await expect(page).toHaveURL("/panel");
 });
 
