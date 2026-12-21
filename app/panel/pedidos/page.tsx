@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { nombreDeEnvio, type TipoDeEnvio } from "@/lib/envio";
-import { fechaEnLima, totalAPagar, type Estado } from "@/lib/pedido";
+import { DOCUMENTOS, fechaEnLima, totalAPagar, type Estado, type TipoDeDocumento } from "@/lib/pedido";
 import { soles } from "@/lib/precio";
 import { clienteSupabase } from "@/lib/supabase/server";
 import { CambiarEstado } from "./cambiar-estado";
@@ -35,7 +35,7 @@ async function Lista({ searchParams }: { searchParams: SearchParams }) {
   const { data: pedidos, count, error } = await supabase
     .from("pedidos")
     .select(
-      "id, numero, creado_en, cliente_nombre, cliente_telefono, estado, total_centimos, envio_tipo, envio_centimos, envio_se_suma, envio_direccion, lineas_de_pedido (orden, nombre, cantidad, precio_centimos)",
+      "id, numero, creado_en, cliente_nombre, cliente_telefono, estado, total_centimos, envio_tipo, envio_centimos, envio_se_suma, envio_direccion, datos_en, datos_nombre, datos_documento_tipo, datos_documento, datos_direccion, datos_agencia, datos_ciudad, lineas_de_pedido (orden, nombre, cantidad, precio_centimos)",
       { count: "exact" },
     )
     .order("numero", { ascending: false })
@@ -89,6 +89,20 @@ async function Lista({ searchParams }: { searchParams: SearchParams }) {
           <p className="flex justify-between border-t border-ink pt-2 font-semibold">
             <span>Total:</span> <span className="tabular-nums">{soles(totalAPagar(pedido))}</span>
           </p>
+          {pedido.datos_en && (
+            <div className="mt-3 text-sm wrap-anywhere">
+              <p>
+                Datos: {pedido.datos_nombre} · {DOCUMENTOS[pedido.datos_documento_tipo as TipoDeDocumento]}{" "}
+                {pedido.datos_documento}
+              </p>
+              {pedido.datos_direccion && <p>Dirección: {pedido.datos_direccion}</p>}
+              {pedido.datos_agencia && (
+                <p>
+                  Agencia: {pedido.datos_agencia}, {pedido.datos_ciudad}
+                </p>
+              )}
+            </div>
+          )}
           <CambiarEstado id={pedido.id} estado={pedido.estado as Estado} />
         </article>
       ))}

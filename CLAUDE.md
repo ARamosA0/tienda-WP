@@ -37,7 +37,7 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 - Si `supabase start` pide una imagen `postgrest:v17.1` que no existe, mueve `supabase/.temp/rest-version`: es la versión de la nube, que no está publicada para local.
 - Los datos de ejemplo (`supabase/seed.sql`) son solo para local. No se cargan en la nube: sus teléfonos pueden ser de personas reales.
 - El registro y la entrada van del navegador directo a Supabase, no por el servidor: Supabase limita los intentos por dirección IP, y desde Vercel todos los dueños compartirían el mismo límite.
-- La clave secreta de Supabase solo se usa en el servidor, en `lib/supabase/admin.ts`, para lo que llega de Meta y para los tokens, y en las pruebas. El resto de la app usa la sesión del dueño y sus reglas de acceso.
+- La clave secreta de Supabase solo se usa en el servidor, en `lib/supabase/admin.ts`, para lo que llega de Meta, para los tokens y para el formulario de datos del cliente (entra sin sesión, con el enlace secreto de su pedido), y en las pruebas. El resto de la app usa la sesión del dueño y sus reglas de acceso.
 
 ## Decisiones caras de cambiar
 
@@ -93,7 +93,7 @@ Backlog: [BACKLOG.md](BACKLOG.md)
 ### Envío
 
 - Tipos: delivery, recojo en tienda y agencia. El dueño elige cuáles ofrece, con un costo fijo por tipo, y si ese costo se suma al pedido.
-- El cliente elige el tipo con botones en el chat y llena sus datos en un formulario dentro del chat.
+- El cliente elige el tipo con botones en el chat. Después, el chat le manda el enlace a un formulario web para sus datos. No es un formulario dentro del chat (WhatsApp Flows): Meta pide verificaciones que no confirma para cada tienda ni con coexistencia.
 - Datos de envío:
   - Siempre: nombre y documento (DNI o carnet de extranjería). El teléfono viene de WhatsApp.
   - Delivery: dirección.

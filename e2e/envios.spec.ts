@@ -9,10 +9,15 @@ import {
   entrarComoDuenoConTienda,
   enviarAviso,
   fallaDeMeta,
-  llamadasAMeta,
   sesionDe,
   textoDeCliente,
-  tiendaConectada,
+  tiendaConEnvios,
+  toqueDeCliente,
+  DELIVERY,
+  RECOJO,
+  AGENCIA,
+  enviosAMeta,
+  confirmacionesDeEnvio,
 } from "./ayudantes";
 
 test.afterEach(borrarCuentasCreadas);
@@ -85,31 +90,6 @@ for (const { caso, preparar, aviso } of [
   });
 }
 
-// Una tienda con su WhatsApp conectado, un producto (Polo) y estos envíos.
-async function tiendaConEnvios(envios: object[]) {
-  const conectada = await tiendaConectada();
-  const { data: producto, error } = await admin
-    .from("productos")
-    .insert({ tienda_id: conectada.tienda.id, nombre: "Polo", descripcion: "", precio_centimos: 3500, foto: "/demo/producto.svg" })
-    .select("id")
-    .single();
-  if (error) throw error;
-  // Como los guarda el dueño desde el panel.
-  const { error: errorEnvios } = await (await sesionDe(conectada.cuenta)).rpc("guardar_envios", { envios });
-  if (errorEnvios) throw errorEnvios;
-  const carrito = `Hola, quiero hacer este pedido:\n- 1 x Polo: S/ 35.00\nTotal: S/ 35.00\nCódigo: p${producto.id}x1`;
-  return { ...conectada, carrito };
-}
-
-const DELIVERY = { tipo: "delivery", costo_centimos: 1000, se_suma: true };
-const RECOJO = { tipo: "recojo", costo_centimos: 0, se_suma: false, direccion: "Av. Larco 123, Miraflores" };
-const AGENCIA = { tipo: "agencia", costo_centimos: 1500, se_suma: false };
-
-const enviosAMeta = async (meta: { codigo: string; numeroId: string }) =>
-  ((await llamadasAMeta(meta.codigo)) as { ruta: string; cuerpo: object }[])
-    .filter(({ ruta }) => ruta === `/${meta.numeroId}/messages`)
-    .map(({ cuerpo }) => cuerpo);
-
 test("con envíos, la respuesta al carrito tiene un botón por cada tipo que ofrece la tienda, con su costo en el texto", async ({
   request,
 }) => {
@@ -161,14 +141,6 @@ test("con envíos, un carrito sin código no crea pedido y recibe el texto de la
   ]);
 });
 
-// El cliente toca un botón de la respuesta, como lo manda Meta.
-const toqueDeCliente = (id: string, title: string) => ({
-  ...textoDeCliente(""),
-  type: "interactive",
-  text: undefined,
-  interactive: { type: "button_reply", button_reply: { id, title } },
-});
-
 test("cuando el cliente toca un botón, recibe la confirmación, y el dueño ve el envío en su pedido; el total lo suma solo si se suma", async ({
   page,
   request,
@@ -188,11 +160,10 @@ test("cuando el cliente toca un botón, recibe la confirmación, y el dueño ve 
     expect((await enviarAviso(request, avisoDeMensajes(meta, whatsapp, [toque]))).status()).toBe(200);
   }
 
-  const textos = (await enviosAMeta(meta)).flatMap((cuerpo) => ("text" in cuerpo ? [(cuerpo.text as { body: string }).body] : []));
-  expect(textos).toEqual([
-    "Listo, elegiste Delivery: S/ 10.00, se suma a tu pedido. Te escribimos pronto por aquí para pedirte tus datos y coordinar el pago.",
-    "Listo, elegiste Recojo en tienda: sin costo. Lo recoges en: Av. Larco 123, Miraflores. Te escribimos pronto por aquí para pedirte tus datos y coordinar el pago.",
-    "Listo, elegiste Agencia: S/ 15.00, lo pagas al recibirlo. Te escribimos pronto por aquí para pedirte tus datos y coordinar el pago.",
+  expect(await confirmacionesDeEnvio(meta)).toEqual([
+    "Listo, elegiste Delivery: S/ 10.00, se suma a tu pedido. Para terminar, toca el botón y déjanos tus datos de envío.",
+    "Listo, elegiste Recojo en tienda: sin costo. Lo recoges en: Av. Larco 123, Miraflores. Para terminar, toca el botón y déjanos tus datos de envío.",
+    "Listo, elegiste Agencia: S/ 15.00, lo pagas al recibirlo. Para terminar, toca el botón y déjanos tus datos de envío.",
   ]);
 
   await entrar(page, cuenta);
@@ -241,8 +212,7 @@ test("un segundo toque, el botón de un pedido que ya no está Reservado, de otr
     expect((await enviarAviso(request, avisoDeMensajes(meta, whatsapp, [toque]))).status()).toBe(200);
   }
 
-  const confirmaciones = (await enviosAMeta(meta)).filter((cuerpo) => "text" in cuerpo);
-  expect(confirmaciones).toHaveLength(1);
+  expect(await confirmacionesDeEnvio(meta)).toHaveLength(1);
   const { data: envios } = await admin
     .from("pedidos")
     .select("id, envio_tipo")
@@ -271,8 +241,7 @@ test("si Meta repite el aviso del toque, se responde una sola vez; si Meta falla
   for (const vez of [1, 2]) expect((await enviarAviso(request, toque)).status(), `vez ${vez}`).toBe(200);
 
   // La primera falló y la segunda llegó.
-  const confirmaciones = (await enviosAMeta(meta)).filter((cuerpo) => "text" in cuerpo);
-  expect(confirmaciones).toHaveLength(2);
+  expect(await confirmacionesDeEnvio(meta)).toHaveLength(2);
   const { data } = await admin.from("pedidos").select("envio_tipo").eq("id", pedido!.id).single();
   expect(data?.envio_tipo).toBe("delivery");
 });

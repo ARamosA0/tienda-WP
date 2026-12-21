@@ -20,7 +20,7 @@ Contexto, reglas de negocio y decisiones: [CLAUDE.md](CLAUDE.md).
 - [ ] 9. Como cliente, quiero recibir una respuesta automática al enviar mi carrito, para saber que la tienda recibió mi pedido. Requiere: #8. Detalle: [documents/historia/#9.md](documents/historia/%239.md)
 - [ ] 10. Como dueño, quiero ver los pedidos de mi tienda y cambiar su estado, incluido cancelado, para darles seguimiento. Requiere: #9. Detalle: [documents/historia/#10.md](documents/historia/%2310.md)
 - [ ] 11. Como dueño, quiero elegir qué tipos de envío ofrezco, con su costo fijo y si se suma al pedido, para que el cliente escoja uno con botones en el chat. Requiere: #9. Detalle: [documents/historia/#11.md](documents/historia/%2311.md)
-- [ ] 12. Como cliente, quiero llenar mis datos de envío en un formulario dentro del chat, para que la tienda sepa a quién y dónde entregar. Requiere: #11
+- [ ] 12. Como cliente, quiero llenar mis datos de envío en un formulario que me manda el chat, para que la tienda sepa a quién y dónde entregar. Requiere: #11. Detalle: [documents/historia/#12.md](documents/historia/%2312.md)
 - [ ] 13. Como dueño, quiero conectar mi cuenta de Mercado Pago, para que el chat le envíe al cliente un botón de pago y el pedido pase solo a pagado. Requiere: #10
 - [ ] 14. Como dueño, quiero guardar mis datos para el pago manual (Yape, Plin o cuenta bancaria), para que el chat se los envíe al cliente y yo vea su comprobante adjunto al pedido. Requiere: #10
 - [ ] 15. Como dueño, quiero elegir si mis conversaciones siguen en automático o las atiendo a mano desde mi app de WhatsApp Business, para intervenir cuando haga falta. Requiere: #9

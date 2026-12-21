@@ -26,3 +26,6 @@ export const fechaEnLima = (fecha: string) =>
 // Lo que paga el cliente por el pedido: los productos, y el envío si se suma.
 export const totalAPagar = (pedido: { total_centimos: number; envio_centimos: number | null; envio_se_suma: boolean | null }) =>
   pedido.total_centimos + (pedido.envio_se_suma ? (pedido.envio_centimos ?? 0) : 0);
+
+export const DOCUMENTOS = { dni: "DNI", ce: "Carnet de extranjería" } as const;
+export type TipoDeDocumento = keyof typeof DOCUMENTOS;

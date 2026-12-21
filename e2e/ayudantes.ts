@@ -285,7 +285,7 @@ export async function tiendaConectada() {
   const { data: tienda, error } = await admin
     .from("tiendas")
     .insert({ slug: linkNuevo(), whatsapp, dueno_id: cuenta.id })
-    .select("id")
+    .select("id, slug")
     .single();
   if (error) throw error;
   return { cuenta, tienda, whatsapp, meta: await conectarTienda({ id: tienda.id, whatsapp }) };
@@ -339,3 +339,43 @@ export const textoDeCliente = (texto: string) => ({
   type: "text",
   text: { body: texto },
 });
+
+// Una tienda con su WhatsApp conectado, un producto (Polo) y estos envíos.
+export async function tiendaConEnvios(envios: object[]) {
+  const conectada = await tiendaConectada();
+  const { data: producto, error } = await admin
+    .from("productos")
+    .insert({ tienda_id: conectada.tienda.id, nombre: "Polo", descripcion: "", precio_centimos: 3500, foto: "/demo/producto.svg" })
+    .select("id")
+    .single();
+  if (error) throw error;
+  // Como los guarda el dueño desde el panel.
+  const { error: errorEnvios } = await (await sesionDe(conectada.cuenta)).rpc("guardar_envios", { envios });
+  if (errorEnvios) throw errorEnvios;
+  const carrito = `Hola, quiero hacer este pedido:\n- 1 x Polo: S/ 35.00\nTotal: S/ 35.00\nCódigo: p${producto.id}x1`;
+  return { ...conectada, carrito };
+}
+
+export const DELIVERY = { tipo: "delivery", costo_centimos: 1000, se_suma: true };
+export const RECOJO = { tipo: "recojo", costo_centimos: 0, se_suma: false, direccion: "Av. Larco 123, Miraflores" };
+export const AGENCIA = { tipo: "agencia", costo_centimos: 1500, se_suma: false };
+
+export const enviosAMeta = async (meta: { codigo: string; numeroId: string }) =>
+  ((await llamadasAMeta(meta.codigo)) as { ruta: string; cuerpo: object }[])
+    .filter(({ ruta }) => ruta === `/${meta.numeroId}/messages`)
+    .map(({ cuerpo }) => cuerpo);
+
+// El cliente toca un botón de la respuesta, como lo manda Meta.
+export const toqueDeCliente = (id: string, title: string) => ({
+  ...textoDeCliente(""),
+  type: "interactive",
+  text: undefined,
+  interactive: { type: "button_reply", button_reply: { id, title } },
+});
+
+// El texto de cada confirmación del envío que recibió el cliente (el mensaje con el botón de sus datos).
+export const confirmacionesDeEnvio = async (meta: { codigo: string; numeroId: string }) =>
+  (await enviosAMeta(meta)).flatMap((cuerpo) => {
+    const { interactive } = cuerpo as { interactive?: { type: string; body: { text: string } } };
+    return interactive?.type === "cta_url" ? [interactive.body.text] : [];
+  });

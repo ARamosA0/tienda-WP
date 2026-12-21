@@ -13,7 +13,7 @@ export type Envio = { tipo: TipoDeEnvio; costo_centimos: number; se_suma: boolea
 
 export const nombreDeEnvio = (tipo: TipoDeEnvio) => TIPOS_DE_ENVIO.find((envio) => envio.tipo === tipo)!.nombre;
 
-const costoDe = ({ costo_centimos, se_suma }: Envio) =>
+export const costoDe = ({ costo_centimos, se_suma }: Envio) =>
   !costo_centimos ? "sin costo" : `${soles(costo_centimos)}, ${se_suma ? "se suma a tu pedido" : "lo pagas al recibirlo"}`;
 
 // La respuesta al carrito cuando la tienda ofrece envíos: un botón por tipo, con su costo en el texto. El id
@@ -44,8 +44,18 @@ export function preguntaDeEnvio(pedidoId: number, envios: Envio[]) {
   };
 }
 
-// La respuesta cuando el cliente elige su envío con un botón.
-export function confirmacionDeEnvio(envio: Envio) {
+// La respuesta cuando el cliente elige su envío con un botón: un botón que abre el formulario de sus datos
+// (enlace). El texto del botón tiene hasta 20 caracteres.
+export function confirmacionDeEnvio(envio: Envio, enlace: string) {
   const recojo = envio.tipo === "recojo" ? ` Lo recoges en: ${envio.direccion}.` : "";
-  return `Listo, elegiste ${nombreDeEnvio(envio.tipo)}: ${costoDe(envio)}.${recojo} Te escribimos pronto por aquí para pedirte tus datos y coordinar el pago.`;
+  return {
+    type: "interactive",
+    interactive: {
+      type: "cta_url",
+      body: {
+        text: `Listo, elegiste ${nombreDeEnvio(envio.tipo)}: ${costoDe(envio)}.${recojo} Para terminar, toca el botón y déjanos tus datos de envío.`,
+      },
+      action: { name: "cta_url", parameters: { display_text: "Dejar mis datos", url: enlace } },
+    },
+  };
 }

@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     for (const { field, value } of entrada.changes ?? []) {
       // Un aviso junta cambios de varias tiendas: uno que falla no frena los demás.
       try {
-        if (field === "messages") await atenderMensajes(value);
+        if (field === "messages") await atenderMensajes(value, new URL(request.url).origin);
         if (field === "account_update" && EVENTOS_DE_CUENTA.has(value?.event)) await avisoDeCuenta(entrada, value);
       } catch (falla) {
         console.error(falla);
@@ -69,11 +69,11 @@ type Contacto = { wa_id?: string; user_id?: string; profile?: { name?: string } 
 
 // Crea el pedido de cada carrito que llega al número de una tienda y le responde al cliente, y anota el envío
 // que el cliente elige con un botón. Los demás mensajes los contesta el dueño desde su app.
-async function atenderMensajes(value: {
-  metadata?: { phone_number_id?: string };
-  contacts?: Contacto[];
-  messages?: Mensaje[];
-}) {
+// origen: el de la plataforma, para los enlaces que se mandan al cliente.
+async function atenderMensajes(
+  value: { metadata?: { phone_number_id?: string }; contacts?: Contacto[]; messages?: Mensaje[] },
+  origen: string,
+) {
   const mensajes = value.messages ?? [];
   const carritos = mensajes.filter(
     (mensaje) => mensaje.type === "text" && mensaje.text?.body?.split("\n")[0] === INICIO_DEL_CARRITO,
@@ -179,7 +179,7 @@ async function atenderMensajes(value: {
     });
     if (error) throw error;
     // Sin envío anotado (otro toque ya eligió, o el pedido no es de este cliente): no se responde.
-    if (elegido) await responder(mensaje, { type: "text", text: { body: confirmacionDeEnvio(elegido) } }, false);
+    if (elegido) await responder(mensaje, confirmacionDeEnvio(elegido, `${origen}/${slug}/datos/${elegido.enlace}`), false);
   }
 }
 
