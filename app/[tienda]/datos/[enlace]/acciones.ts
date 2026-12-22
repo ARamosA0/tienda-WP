@@ -1,7 +1,11 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { headers } from "next/headers";
+import { crearPago } from "@/lib/mercadopago";
 import { enviarMensaje } from "@/lib/meta";
+import { totalAPagar } from "@/lib/pedido";
+import { soles } from "@/lib/precio";
 import { clienteAdmin } from "@/lib/supabase/admin";
 
 const DATOS_RECIBIDOS = "Recibimos tus datos. Te escribimos pronto por aquí para coordinar el pago.";
@@ -43,22 +47,25 @@ export async function guardarDatos(
     if (!restriccion) throw error;
     return { mensaje: MENSAJES[restriccion], escrito };
   }
-  if (guardado) await confirmarEnElChat(guardado);
+  // Una acción del servidor siempre trae el origin: Next lo compara con el host.
+  if (guardado) await confirmarEnElChat(guardado, texto("enlace"), (await headers()).get("origin")!);
   refresh();
   return null;
 }
 
 // Los datos ya quedaron guardados: si el mensaje no sale, queda en el log, y la página igual le dice al cliente
 // que los recibimos.
-async function confirmarEnElChat(destino: { tienda_id: number; telefono: string | null; cliente: string }) {
+type Destino = { tienda_id: number; telefono: string | null; cliente: string };
+
+async function confirmarEnElChat(destino: Destino, enlace: string, origen: string) {
   try {
-    await mandarConfirmacion(destino);
+    await mandarConfirmacion(destino, enlace, origen);
   } catch (falla) {
     console.error(falla);
   }
 }
 
-async function mandarConfirmacion({ tienda_id, telefono, cliente }: { tienda_id: number; telefono: string | null; cliente: string }) {
+async function mandarConfirmacion({ tienda_id, telefono, cliente }: Destino, enlace: string, origen: string) {
   const admin = clienteAdmin();
   const { data: conexion, error } = await admin
     .from("conexiones_whatsapp")
@@ -73,5 +80,41 @@ async function mandarConfirmacion({ tienda_id, telefono, cliente }: { tienda_id:
   if (errorDelToken) throw errorDelToken;
   // Sin su número, el cliente usa un nombre de usuario: queda su id de usuario.
   const para = telefono ? { to: telefono } : { recipient: cliente };
-  await enviarMensaje(conexion.numero_id, token, para, { type: "text", text: { body: DATOS_RECIBIDOS } });
+  const mensaje = (await botonDePago(tienda_id, enlace, origen)) ?? { type: "text", text: { body: DATOS_RECIBIDOS } };
+  await enviarMensaje(conexion.numero_id, token, para, mensaje);
+}
+
+// Con Mercado Pago conectado, el botón para pagar el pedido. Sin conectar, o si Mercado Pago falla, null: el
+// dueño coordina el pago.
+async function botonDePago(tiendaId: number, enlace: string, origen: string) {
+  const admin = clienteAdmin();
+  const { data: token, error } = await admin.rpc("token_de_mercado_pago", { en_tienda: tiendaId });
+  if (error) throw error;
+  if (!token) return null;
+  const { data: pedido, error: errorDelPedido } = await admin
+    .from("pedidos")
+    .select(
+      "id, creado_en, total_centimos, envio_tipo, envio_centimos, envio_se_suma, lineas_de_pedido (orden, nombre, cantidad, precio_centimos)",
+    )
+    .eq("enlace", enlace)
+    .order("orden", { referencedTable: "lineas_de_pedido" })
+    .single();
+  if (errorDelPedido) throw errorDelPedido;
+  let url: string;
+  try {
+    // El aviso del pago trae el pedido en la dirección: así se sabe con qué token leer el pago.
+    url = await crearPago(token, pedido, `${origen}/api/mercadopago?pedido=${pedido.id}`);
+  } catch (falla) {
+    // El cliente recibe el texto de siempre, y el dueño coordina el pago por el chat.
+    console.error(falla);
+    return null;
+  }
+  return {
+    type: "interactive",
+    interactive: {
+      type: "cta_url",
+      body: { text: `Recibimos tus datos. Total a pagar: ${soles(totalAPagar(pedido))}. Toca el botón para pagar con Mercado Pago.` },
+      action: { name: "cta_url", parameters: { display_text: "Pagar", url } },
+    },
+  };
 }

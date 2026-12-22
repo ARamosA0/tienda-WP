@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import {
   admin,
   avisoDeMensajes,
@@ -16,6 +16,9 @@ import {
   RECOJO,
   sesionDe,
   tiendaConectada,
+  clienteEligio,
+  enviarDatos,
+  type Datos,
 } from "./ayudantes";
 
 test.afterEach(borrarCuentasCreadas);
@@ -46,19 +49,6 @@ test("al tocar un botón de envío, la confirmación trae el botón Dejar mis da
     },
   });
 });
-
-// La tienda ofrece esos envíos, llega un carrito con un Polo (S/ 35.00) y el cliente toca ese tipo.
-// enlace: la dirección del formulario de sus datos, sin el origen.
-async function clienteEligio(request: APIRequestContext, envios: object[], tipo: string) {
-  const conectada = await tiendaConEnvios(envios);
-  const { tienda, whatsapp, meta, carrito } = conectada;
-  expect((await enviarAviso(request, avisoDeMensajes(meta, whatsapp, [textoDeCliente(carrito)]))).status()).toBe(200);
-  const { data: pedido, error } = await admin.from("pedidos").select("id, enlace").eq("tienda_id", tienda.id).single();
-  if (error) throw error;
-  const toque = toqueDeCliente(`envio:${pedido.id}:${tipo}`, tipo);
-  expect((await enviarAviso(request, avisoDeMensajes(meta, whatsapp, [toque]))).status()).toBe(200);
-  return { ...conectada, pedido, enlace: `/${tienda.slug}/datos/${pedido.enlace}` };
-}
 
 test("con delivery, el cliente abre el enlace, ve su pedido y deja su nombre, documento y dirección; el chat se lo confirma, y el dueño ve sus datos y el pedido en Falta pago", async ({
   page,
@@ -140,19 +130,6 @@ test("con agencia, el formulario pide la agencia y la ciudad de destino; con rec
   await expect(pedido).toContainText("Datos: Luis Ramos Díaz · Carnet de extranjería 001234567");
   await expect(pedido).toContainText("Agencia: Shalom, Arequipa");
 });
-
-type Datos = { nombre: string; documento_tipo: string; documento: string; direccion?: string; agencia?: string; ciudad?: string };
-
-// Llena el formulario con esos datos y lo envía.
-async function enviarDatos(page: Page, datos: Datos) {
-  await page.getByLabel("Nombre completo").fill(datos.nombre);
-  await page.getByLabel("Documento", { exact: true }).selectOption(datos.documento_tipo);
-  await page.getByLabel("Número de documento").fill(datos.documento);
-  if (datos.direccion !== undefined) await page.getByLabel("Dirección").fill(datos.direccion);
-  if (datos.agencia !== undefined) await page.getByLabel("Agencia").fill(datos.agencia);
-  if (datos.ciudad !== undefined) await page.getByLabel("Ciudad de destino").fill(datos.ciudad);
-  await page.getByRole("button", { name: "Enviar mis datos" }).click();
-}
 
 test("un dato que falta o no es válido muestra qué corregir, conserva lo escrito y no guarda nada", async ({ page, request }) => {
   const NOMBRE = "Escribe tu nombre completo, de hasta 100 caracteres.";

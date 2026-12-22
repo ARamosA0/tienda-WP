@@ -1,8 +1,10 @@
 "use server";
 
 import { refresh, revalidatePath } from "next/cache";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { TIPOS_DE_ENVIO } from "@/lib/envio";
+import { COOKIE_DEL_INTENTO, enlaceParaAutorizar } from "@/lib/mercadopago";
 import { MAXIMO_CENTIMOS, MENSAJE_PRECIO, precioEnCentimos } from "@/lib/precio";
 import { MENSAJE_NOMBRE } from "@/lib/producto";
 import { numeroDeLaCuenta, pedirSincronizacion, SINCRONIZACIONES, suscribirAvisos, tokenDelRegistro } from "@/lib/meta";
@@ -437,4 +439,21 @@ async function terminarEnMeta(
   }
   await guardar({ estado: "conectado" });
   return true;
+}
+
+// Lleva al dueño a Mercado Pago para que autorice a la plataforma. Vuelve a /api/mercadopago/vuelta.
+export async function conectarMercadoPago() {
+  const intento = crypto.randomUUID();
+  // Una acción del servidor siempre trae el origin: Next lo compara con el host.
+  const origen = (await headers()).get("origin");
+  (await cookies()).set(COOKIE_DEL_INTENTO, intento, {
+    httpOnly: true,
+    // Lax: el navegador la manda cuando Mercado Pago lo trae de vuelta.
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/api/mercadopago",
+    // Lo que dura el código de Mercado Pago.
+    maxAge: 600,
+  });
+  redirect(enlaceParaAutorizar(intento, `${origen}/api/mercadopago/vuelta`));
 }

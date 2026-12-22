@@ -379,3 +379,58 @@ export const confirmacionesDeEnvio = async (meta: { codigo: string; numeroId: st
     const { interactive } = cuerpo as { interactive?: { type: string; body: { text: string } } };
     return interactive?.type === "cta_url" ? [interactive.body.text] : [];
   });
+
+// Registra un escenario en el Mercado Pago falso. El dueño autoriza con su código, y el token que recibe la
+// tienda es "token-mp-<código>". falla: "preferencia" o "pago". pagos: los que devuelve, por id.
+export async function prepararMercadoPago(escenario: { falla?: string; pagos?: Record<string, object> } = {}) {
+  const mp = { codigo: `mp-${crypto.randomUUID()}`, ...escenario };
+  const respuesta = await fetch(`${process.env.MP_API_URL}/escenario`, { method: "POST", body: JSON.stringify(mp) });
+  if (!respuesta.ok) throw new Error(`El Mercado Pago falso respondió ${respuesta.status}`);
+  return mp;
+}
+
+// Lo que recibió el Mercado Pago falso en ese escenario, en orden.
+export async function llamadasAMercadoPago(mp: { codigo: string }) {
+  const respuesta = await fetch(`${process.env.MP_API_URL}/llamadas?codigo=${mp.codigo}`);
+  return (await respuesta.json()) as { metodo: string; ruta: string; cuerpo?: Record<string, unknown> }[];
+}
+
+// La tienda ofrece esos envíos, llega un carrito con un Polo (S/ 35.00) y el cliente toca ese tipo.
+// enlace: la dirección del formulario de sus datos, sin el origen.
+export async function clienteEligio(request: APIRequestContext, envios: object[], tipo: string) {
+  const conectada = await tiendaConEnvios(envios);
+  const { tienda, whatsapp, meta, carrito } = conectada;
+  expect((await enviarAviso(request, avisoDeMensajes(meta, whatsapp, [textoDeCliente(carrito)]))).status()).toBe(200);
+  const { data: pedido, error } = await admin.from("pedidos").select("id, enlace").eq("tienda_id", tienda.id).single();
+  if (error) throw error;
+  const toque = toqueDeCliente(`envio:${pedido.id}:${tipo}`, tipo);
+  expect((await enviarAviso(request, avisoDeMensajes(meta, whatsapp, [toque]))).status()).toBe(200);
+  return { ...conectada, pedido, enlace: `/${tienda.slug}/datos/${pedido.enlace}` };
+}
+
+export type Datos = { nombre: string; documento_tipo: string; documento: string; direccion?: string; agencia?: string; ciudad?: string };
+
+// Llena el formulario con esos datos y lo envía.
+export async function enviarDatos(page: Page, datos: Datos) {
+  await page.getByLabel("Nombre completo").fill(datos.nombre);
+  await page.getByLabel("Documento", { exact: true }).selectOption(datos.documento_tipo);
+  await page.getByLabel("Número de documento").fill(datos.documento);
+  if (datos.direccion !== undefined) await page.getByLabel("Dirección").fill(datos.direccion);
+  if (datos.agencia !== undefined) await page.getByLabel("Agencia").fill(datos.agencia);
+  if (datos.ciudad !== undefined) await page.getByLabel("Ciudad de destino").fill(datos.ciudad);
+  await page.getByRole("button", { name: "Enviar mis datos" }).click();
+}
+
+// Conecta el Mercado Pago de una tienda, como lo deja el servidor. Devuelve su escenario en el Mercado Pago falso.
+export async function conectarMercadoPago(tiendaId: number, escenario: Parameters<typeof prepararMercadoPago>[0] = {}) {
+  const mp = await prepararMercadoPago(escenario);
+  const { error } = await admin.rpc("conectar_mercado_pago", { en_tienda: tiendaId, token: `token-mp-${mp.codigo}` });
+  if (error) throw error;
+  return mp;
+}
+
+// Cambia la llamada que falla en ese escenario del Mercado Pago falso (sin falla: ya no falla nada).
+export async function fallaDeMercadoPago(mp: Awaited<ReturnType<typeof prepararMercadoPago>>, falla?: string) {
+  const respuesta = await fetch(`${process.env.MP_API_URL}/escenario`, { method: "POST", body: JSON.stringify({ ...mp, falla }) });
+  if (!respuesta.ok) throw new Error(`El Mercado Pago falso respondió ${respuesta.status}`);
+}

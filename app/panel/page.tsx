@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import type { Envio } from "@/lib/envio";
 import { clienteSupabase } from "@/lib/supabase/server";
 import { Categorias } from "./categorias";
+import { conectarMercadoPago } from "./acciones";
 import { ConectarWhatsapp, TerminarConexion } from "./conectar-whatsapp";
 import { FormularioEnvio } from "./formulario-envio";
 import { FormularioTienda } from "./formulario";
@@ -40,7 +41,7 @@ async function Contenido({ searchParams }: { searchParams: SearchParams }) {
   // La regla de acceso solo deja ver la tienda del dueño con sesión.
   const { data: tienda, error } = await supabase
     .from("tiendas")
-    .select("id, slug, whatsapp, conexiones_whatsapp (estado)")
+    .select("id, slug, whatsapp, conexiones_whatsapp (estado), cuentas_mercado_pago (conectada_en)")
     .maybeSingle();
   if (error) throw error;
 
@@ -70,6 +71,8 @@ async function Contenido({ searchParams }: { searchParams: SearchParams }) {
   const conexion = tienda.conexiones_whatsapp as unknown as { estado: string } | null;
   const conectado = conexion?.estado === "conectado";
   const pendiente = conexion?.estado === "pendiente";
+  const mercadoPago = tienda.cuentas_mercado_pago as unknown as { conectada_en: string } | null;
+  const noSeConecto = (await searchParams).mercado_pago === "error";
   return (
     <>
       <div className="flex items-center justify-between gap-4">
@@ -124,6 +127,31 @@ async function Contenido({ searchParams }: { searchParams: SearchParams }) {
                 WhatsApp Manager
               </a>
               .
+            </dd>
+          )}
+        </div>
+        <div>
+          <dt className="text-sm text-muted">Mercado Pago</dt>
+          <dd className="mt-1 flex flex-wrap items-center justify-between gap-2">
+            {mercadoPago ? (
+              <span className="rounded-md bg-green-100 px-2 text-sm font-medium text-green-800">Conectado</span>
+            ) : (
+              <span className="text-sm text-muted">Sin conectar</span>
+            )}
+            <form action={conectarMercadoPago}>
+              <button className="h-11 rounded-lg border border-line px-4 font-medium hover:border-ink">
+                {mercadoPago ? "Conectar otra cuenta" : "Conectar Mercado Pago"}
+              </button>
+            </form>
+          </dd>
+          {noSeConecto && (
+            <dd role="alert" className="mt-2 text-sm text-red-700">
+              No pudimos conectar tu Mercado Pago. Intenta de nuevo.
+            </dd>
+          )}
+          {!mercadoPago && (
+            <dd className="mt-2 text-sm text-muted">
+              El chat le manda al cliente un botón para pagar con Mercado Pago, y el dinero llega directo a tu cuenta.
             </dd>
           )}
         </div>

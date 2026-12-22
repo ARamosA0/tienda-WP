@@ -35,7 +35,7 @@ async function Lista({ searchParams }: { searchParams: SearchParams }) {
   const { data: pedidos, count, error } = await supabase
     .from("pedidos")
     .select(
-      "id, numero, creado_en, cliente_nombre, cliente_telefono, estado, total_centimos, envio_tipo, envio_centimos, envio_se_suma, envio_direccion, datos_en, datos_nombre, datos_documento_tipo, datos_documento, datos_direccion, datos_agencia, datos_ciudad, lineas_de_pedido (orden, nombre, cantidad, precio_centimos)",
+      "id, numero, creado_en, cliente_nombre, cliente_telefono, estado, total_centimos, envio_tipo, envio_centimos, envio_se_suma, envio_direccion, datos_en, datos_nombre, datos_documento_tipo, datos_documento, datos_direccion, datos_agencia, datos_ciudad, pago_id, lineas_de_pedido (orden, nombre, cantidad, precio_centimos)",
       { count: "exact" },
     )
     .order("numero", { ascending: false })
@@ -103,6 +103,7 @@ async function Lista({ searchParams }: { searchParams: SearchParams }) {
               )}
             </div>
           )}
+          {pedido.pago_id && <p className="mt-3 text-sm wrap-anywhere">Pago de Mercado Pago: {pedido.pago_id}</p>}
           <CambiarEstado id={pedido.id} estado={pedido.estado as Estado} />
         </article>
       ))}

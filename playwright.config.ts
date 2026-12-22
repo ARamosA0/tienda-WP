@@ -22,5 +22,10 @@ export default defineConfig({
       url: `${process.env.META_GRAPH_URL}/salud`,
       reuseExistingServer: true,
     },
+    {
+      command: "node e2e/mercadopago-falso.ts",
+      url: `${process.env.MP_API_URL}/salud`,
+      reuseExistingServer: true,
+    },
   ],
 });
