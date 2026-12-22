@@ -12,10 +12,12 @@ export function FormularioDatos({
   enlace,
   tipo,
   direccionDeRecojo,
+  preguntarPago,
 }: {
   enlace: string;
   tipo: TipoDeEnvio;
   direccionDeRecojo: string | null;
+  preguntarPago: boolean;
 }) {
   const [estado, accion, guardando] = useActionState(guardarDatos, null);
   const documento = useId();
@@ -54,6 +56,26 @@ export function FormularioDatos({
         </>
       )}
       {tipo === "recojo" && <p className="wrap-anywhere">Lo recoges en: {direccionDeRecojo}</p>}
+      {preguntarPago && (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1.5 text-sm font-medium">¿Cómo quieres pagar?</legend>
+          {[
+            { valor: "mercado_pago", nombre: "Mercado Pago" },
+            { valor: "manual", nombre: "Transferencia, Yape o Plin" },
+          ].map(({ valor, nombre }) => (
+            <label key={valor} className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="forma_de_pago"
+                value={valor}
+                defaultChecked={(escrito?.forma_de_pago || "mercado_pago") === valor}
+                className="size-5"
+              />
+              {nombre}
+            </label>
+          ))}
+        </fieldset>
+      )}
       {estado && (
         <p role="alert" className="text-sm text-red-700">
           {estado.mensaje}

@@ -75,3 +75,13 @@ export const enviarMensaje = (
     token,
     cuerpo: { messaging_product: "whatsapp", recipient_type: "individual", ...para, ...mensaje },
   });
+
+// Un archivo que mandó el cliente (una foto o un documento), con el token de la tienda. La dirección que da
+// Meta dura 5 minutos, y el id del aviso, 7 días.
+export async function descargarMedio(medioId: string, numeroId: string, token: string) {
+  const { url } = await llamar(`/${encodeURIComponent(medioId)}?phone_number_id=${numeroId}`, { token });
+  const respuesta = await fetch(url, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) });
+  // Sin código: se reintenta (esPasajero).
+  if (!respuesta.ok) throw new Error(`Meta respondió ${respuesta.status} al descargar el medio ${medioId}`);
+  return new Uint8Array(await respuesta.arrayBuffer());
+}

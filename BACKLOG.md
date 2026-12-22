@@ -23,7 +23,7 @@ Contexto, reglas de negocio y decisiones: [CLAUDE.md](CLAUDE.md).
 - [ ] 12. Como cliente, quiero llenar mis datos de envío en un formulario que me manda el chat, para que la tienda sepa a quién y dónde entregar. Requiere: #11. Detalle: [documents/historia/#12.md](documents/historia/%2312.md)
 - [ ] 13. Como dueño, quiero conectar mi cuenta de Mercado Pago, para que el chat le envíe al cliente un botón de pago y el pedido pase solo a pagado. Requiere: #10. Detalle: [documents/historia/#13.md](documents/historia/%2313.md)
 - [ ] 13b. Como dueño, quiero que mi conexión con Mercado Pago se renueve sola antes de los 180 días, para no tener que conectarla otra vez. Hoy el token vence y el chat deja de mandar el botón de pago. Requiere: #13
-- [ ] 14. Como dueño, quiero guardar mis datos para el pago manual (Yape, Plin o cuenta bancaria), para que el chat se los envíe al cliente y yo vea su comprobante adjunto al pedido. Requiere: #10
+- [ ] 14. Como dueño, quiero guardar mis datos para el pago manual (Yape, Plin o cuenta bancaria), para que el chat se los envíe al cliente y yo vea su comprobante adjunto al pedido. Requiere: #10. Detalle: [documents/historia/#14.md](documents/historia/%2314.md)
 - [ ] 15. Como dueño, quiero elegir si mis conversaciones siguen en automático o las atiendo a mano desde mi app de WhatsApp Business, para intervenir cuando haga falta. Requiere: #9
 
 ## Fase 2: stock, planes y administración

@@ -29,3 +29,6 @@ export const totalAPagar = (pedido: { total_centimos: number; envio_centimos: nu
 
 export const DOCUMENTOS = { dni: "DNI", ce: "Carnet de extranjería" } as const;
 export type TipoDeDocumento = keyof typeof DOCUMENTOS;
+
+export const FORMAS_DE_PAGO = { mercado_pago: "Mercado Pago", manual: "Pago manual" } as const;
+export type FormaDePago = keyof typeof FORMAS_DE_PAGO;

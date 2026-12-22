@@ -39,20 +39,20 @@ export async function crearCuenta() {
   return data.user;
 }
 
-// Para test.afterEach: borra las cuentas que crearon las pruebas, con las fotos
+// Para test.afterEach: borra las cuentas que crearon las pruebas, con las fotos y los comprobantes
 // de su tienda (el almacenamiento no las borra solo).
 export async function borrarCuentasCreadas() {
   // shortcut: lee solo las primeras 1000 cuentas, alcanza mientras el proyecto sea de desarrollo.
   const { data, error } = await admin.auth.admin.listUsers({ perPage: 1000 });
   if (error) throw error;
   for (const usuario of data.users.filter((u) => correosCreados.includes(u.email!))) {
-    await borrarFotosDeSuTienda(usuario.id);
+    await borrarArchivosDeSuTienda(usuario.id);
     const { error: errorAlBorrar } = await admin.auth.admin.deleteUser(usuario.id);
     if (errorAlBorrar) throw errorAlBorrar;
   }
 }
 
-async function borrarFotosDeSuTienda(duenoId: string) {
+async function borrarArchivosDeSuTienda(duenoId: string) {
   const { data: tienda, error } = await admin
     .from("tiendas")
     .select("id")
@@ -61,14 +61,16 @@ async function borrarFotosDeSuTienda(duenoId: string) {
   if (error) throw error;
   if (!tienda) return;
 
-  const fotos = admin.storage.from("fotos");
-  const { data: archivos, error: errorAlListar } = await fotos.list(String(tienda.id));
-  if (errorAlListar) throw errorAlListar;
-  if (archivos.length === 0) return;
-  const { error: errorAlBorrar } = await fotos.remove(
-    archivos.map((archivo) => `${tienda.id}/${archivo.name}`),
-  );
-  if (errorAlBorrar) throw errorAlBorrar;
+  for (const espacio of ["fotos", "comprobantes"]) {
+    const archivosDe = admin.storage.from(espacio);
+    const { data: archivos, error: errorAlListar } = await archivosDe.list(String(tienda.id));
+    if (errorAlListar) throw errorAlListar;
+    if (archivos.length === 0) continue;
+    const { error: errorAlBorrar } = await archivosDe.remove(
+      archivos.map((archivo) => `${tienda.id}/${archivo.name}`),
+    );
+    if (errorAlBorrar) throw errorAlBorrar;
+  }
 }
 
 // Una foto PNG de 1 × 1 píxel.
@@ -434,3 +436,18 @@ export async function fallaDeMercadoPago(mp: Awaited<ReturnType<typeof prepararM
   const respuesta = await fetch(`${process.env.MP_API_URL}/escenario`, { method: "POST", body: JSON.stringify({ ...mp, falla }) });
   if (!respuesta.ok) throw new Error(`El Mercado Pago falso respondió ${respuesta.status}`);
 }
+
+// Los archivos que entrega el Meta falso en ese escenario, por id de medio: { mime_type, base64 }.
+export async function mediosDeMeta(meta: Awaited<ReturnType<typeof prepararMeta>>, medios: Record<string, object>) {
+  Object.assign(meta, { medios });
+  const respuesta = await fetch(`${process.env.META_GRAPH_URL}/escenario`, { method: "POST", body: JSON.stringify(meta) });
+  if (!respuesta.ok) throw new Error(`El Meta falso respondió ${respuesta.status}`);
+}
+
+// Una foto (image) o un documento que manda el cliente, como lo avisa Meta.
+export const archivoDeCliente = (tipo: "image" | "document", medio: { id: string; mime_type: string }) => ({
+  ...textoDeCliente(""),
+  type: tipo,
+  text: undefined,
+  [tipo]: { ...medio, sha256: "c3VtYS1kZS1wcnVlYmE=", ...(tipo === "document" && { filename: "comprobante.pdf" }) },
+});

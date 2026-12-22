@@ -42,6 +42,7 @@ const mensajes: Record<string, string> = {
   variantes_ya_no_existe: "Una variante ya no existe. Recarga la página para ver tu lista.",
   categorias_nombre_no_vacio: "Escribe el nombre de la categoría.",
   envios_recojo_con_direccion: "Escribe la dirección donde se recoge, o deja de ofrecer el recojo.",
+  pagos_manuales_datos: "Los datos de pago pueden tener hasta 500 caracteres.",
   categorias_nombre_unico: "Ya tienes una categoría con ese nombre.",
   // Se quitó en otra pestaña mientras el diálogo del producto estaba abierto.
   productos_categorias_categoria_de_la_tienda: "Una categoría ya no existe. Recarga la página para ver tu lista.",
@@ -456,4 +457,21 @@ export async function conectarMercadoPago() {
     maxAge: 600,
   });
   redirect(enlaceParaAutorizar(intento, `${origen}/api/mercadopago/vuelta`));
+}
+
+// Los datos de pago manual de la tienda, como los escribe el dueño. Vacíos, deja de ofrecerlo.
+export async function guardarPagoManual(_estado: unknown, formulario: FormData) {
+  const datos = String(formulario.get("datos") ?? "");
+  const supabase = await clienteSupabase();
+  const { error } = await supabase.rpc("guardar_pago_manual", { datos });
+  if (error) {
+    // Sin sesión, Postgres responde que no hay permiso (42501).
+    const mensaje =
+      error.code === "42501"
+        ? "Tu sesión terminó. Entra otra vez en otra pestaña y vuelve a intentarlo aquí."
+        : mensajeDe(error);
+    return { mensaje, datos };
+  }
+  refresh();
+  return { guardado: true as const };
 }

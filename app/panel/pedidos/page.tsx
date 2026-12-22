@@ -2,7 +2,15 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { nombreDeEnvio, type TipoDeEnvio } from "@/lib/envio";
-import { DOCUMENTOS, fechaEnLima, totalAPagar, type Estado, type TipoDeDocumento } from "@/lib/pedido";
+import {
+  DOCUMENTOS,
+  fechaEnLima,
+  FORMAS_DE_PAGO,
+  totalAPagar,
+  type Estado,
+  type FormaDePago,
+  type TipoDeDocumento,
+} from "@/lib/pedido";
 import { soles } from "@/lib/precio";
 import { clienteSupabase } from "@/lib/supabase/server";
 import { CambiarEstado } from "./cambiar-estado";
@@ -35,17 +43,25 @@ async function Lista({ searchParams }: { searchParams: SearchParams }) {
   const { data: pedidos, count, error } = await supabase
     .from("pedidos")
     .select(
-      "id, numero, creado_en, cliente_nombre, cliente_telefono, estado, total_centimos, envio_tipo, envio_centimos, envio_se_suma, envio_direccion, datos_en, datos_nombre, datos_documento_tipo, datos_documento, datos_direccion, datos_agencia, datos_ciudad, pago_id, lineas_de_pedido (orden, nombre, cantidad, precio_centimos)",
+      "id, numero, creado_en, cliente_nombre, cliente_telefono, estado, total_centimos, envio_tipo, envio_centimos, envio_se_suma, envio_direccion, datos_en, datos_nombre, datos_documento_tipo, datos_documento, datos_direccion, datos_agencia, datos_ciudad, forma_de_pago, pago_id, lineas_de_pedido (orden, nombre, cantidad, precio_centimos), comprobantes (ruta, recibido_en)",
       { count: "exact" },
     )
     .order("numero", { ascending: false })
     .order("orden", { referencedTable: "lineas_de_pedido" })
+    .order("recibido_en", { referencedTable: "comprobantes" })
     .range(desde, desde + POR_PAGINA - 1);
   // La página pasa del último pedido (la dirección se editó). Supabase responde PGRST103, o una lista vacía
   // si la página empieza justo donde terminan.
   if (error?.code === "PGRST103" || (pagina > 1 && pedidos?.length === 0)) redirect(direccion(1));
   if (error) throw error;
   const paginas = Math.ceil((count ?? 0) / POR_PAGINA);
+  // Los comprobantes son privados: se abren con un enlace firmado, que dura una hora.
+  const rutas = pedidos.flatMap((pedido) => pedido.comprobantes.map(({ ruta }) => ruta));
+  const { data: firmados, error: errorAlFirmar } = rutas.length
+    ? await supabase.storage.from("comprobantes").createSignedUrls(rutas, 60 * 60)
+    : { data: [], error: null };
+  if (errorAlFirmar) throw errorAlFirmar;
+  const enlaceDe = new Map(firmados.map(({ path, signedUrl }) => [path, signedUrl]));
   if (!pedidos.length) {
     return (
       <p className="mt-8 text-muted">
@@ -103,7 +119,26 @@ async function Lista({ searchParams }: { searchParams: SearchParams }) {
               )}
             </div>
           )}
-          {pedido.pago_id && <p className="mt-3 text-sm wrap-anywhere">Pago de Mercado Pago: {pedido.pago_id}</p>}
+          {pedido.forma_de_pago && (
+            <p className="mt-3 text-sm">Forma de pago: {FORMAS_DE_PAGO[pedido.forma_de_pago as FormaDePago]}</p>
+          )}
+          {pedido.pago_id && <p className="mt-1 text-sm wrap-anywhere">Pago de Mercado Pago: {pedido.pago_id}</p>}
+          {pedido.comprobantes.length > 0 && (
+            <ul className="mt-1 flex flex-wrap gap-x-4 text-sm">
+              {pedido.comprobantes.map(({ ruta }, posicion) => (
+                <li key={ruta}>
+                  <a
+                    href={enlaceDe.get(ruta) ?? undefined}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-medium underline underline-offset-4"
+                  >
+                    Comprobante {posicion + 1}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
           <CambiarEstado id={pedido.id} estado={pedido.estado as Estado} />
         </article>
       ))}

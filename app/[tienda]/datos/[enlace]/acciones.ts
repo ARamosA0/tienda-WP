@@ -20,7 +20,10 @@ const MENSAJES: Record<string, string> = {
   pedidos_datos_ciudad: "Escribe la ciudad de destino, de hasta 100 caracteres.",
 };
 
-export type Escrito = Record<"nombre" | "documento_tipo" | "documento" | "direccion" | "agencia" | "ciudad", string>;
+export type Escrito = Record<
+  "nombre" | "documento_tipo" | "documento" | "direccion" | "agencia" | "ciudad" | "forma_de_pago",
+  string
+>;
 
 // El cliente no tiene sesión: el enlace secreto de su pedido es lo que lo deja guardar.
 export async function guardarDatos(
@@ -35,6 +38,8 @@ export async function guardarDatos(
     direccion: texto("direccion"),
     agencia: texto("agencia"),
     ciudad: texto("ciudad"),
+    // Solo si la tienda ofrece las dos: guardar_datos_del_cliente decide con lo que ofrece.
+    forma_de_pago: texto("forma_de_pago"),
   };
   const admin = clienteAdmin();
   const { data: guardado, error } = await admin.rpc("guardar_datos_del_cliente", {
@@ -55,7 +60,8 @@ export async function guardarDatos(
 
 // Los datos ya quedaron guardados: si el mensaje no sale, queda en el log, y la página igual le dice al cliente
 // que los recibimos.
-type Destino = { tienda_id: number; telefono: string | null; cliente: string };
+// forma: la forma de pago del pedido, que decidió guardar_datos_del_cliente.
+type Destino = { tienda_id: number; telefono: string | null; cliente: string; forma: "mercado_pago" | "manual" | null };
 
 async function confirmarEnElChat(destino: Destino, enlace: string, origen: string) {
   try {
@@ -65,7 +71,7 @@ async function confirmarEnElChat(destino: Destino, enlace: string, origen: strin
   }
 }
 
-async function mandarConfirmacion({ tienda_id, telefono, cliente }: Destino, enlace: string, origen: string) {
+async function mandarConfirmacion({ tienda_id, telefono, cliente, forma }: Destino, enlace: string, origen: string) {
   const admin = clienteAdmin();
   const { data: conexion, error } = await admin
     .from("conexiones_whatsapp")
@@ -80,17 +86,16 @@ async function mandarConfirmacion({ tienda_id, telefono, cliente }: Destino, enl
   if (errorDelToken) throw errorDelToken;
   // Sin su número, el cliente usa un nombre de usuario: queda su id de usuario.
   const para = telefono ? { to: telefono } : { recipient: cliente };
-  const mensaje = (await botonDePago(tienda_id, enlace, origen)) ?? { type: "text", text: { body: DATOS_RECIBIDOS } };
+  const mensaje = (forma && (await mensajeDePago(forma, tienda_id, enlace, origen))) ?? texto(DATOS_RECIBIDOS);
   await enviarMensaje(conexion.numero_id, token, para, mensaje);
 }
 
-// Con Mercado Pago conectado, el botón para pagar el pedido. Sin conectar, o si Mercado Pago falla, null: el
-// dueño coordina el pago.
-async function botonDePago(tiendaId: number, enlace: string, origen: string) {
+const texto = (body: string) => ({ type: "text", text: { body } });
+
+// Cómo pagar el pedido: el botón de Mercado Pago, o los datos del pago manual. null si ya no se puede (Mercado
+// Pago falla, o el dueño quitó esa forma de pago): el dueño coordina el pago por el chat.
+async function mensajeDePago(forma: "mercado_pago" | "manual", tiendaId: number, enlace: string, origen: string) {
   const admin = clienteAdmin();
-  const { data: token, error } = await admin.rpc("token_de_mercado_pago", { en_tienda: tiendaId });
-  if (error) throw error;
-  if (!token) return null;
   const { data: pedido, error: errorDelPedido } = await admin
     .from("pedidos")
     .select(
@@ -100,12 +105,25 @@ async function botonDePago(tiendaId: number, enlace: string, origen: string) {
     .order("orden", { referencedTable: "lineas_de_pedido" })
     .single();
   if (errorDelPedido) throw errorDelPedido;
+  const total = soles(totalAPagar(pedido));
+
+  if (forma === "manual") {
+    const { data: pago, error } = await admin.from("pagos_manuales").select("datos").eq("tienda_id", tiendaId).maybeSingle();
+    if (error) throw error;
+    if (!pago) return null;
+    return texto(
+      `Recibimos tus datos. Total a pagar: ${total}. Paga con estos datos:\n\n${pago.datos}\n\nDespués, envía por aquí la foto o el PDF de tu comprobante.`,
+    );
+  }
+
+  const { data: token, error } = await admin.rpc("token_de_mercado_pago", { en_tienda: tiendaId });
+  if (error) throw error;
+  if (!token) return null;
   let url: string;
   try {
     // El aviso del pago trae el pedido en la dirección: así se sabe con qué token leer el pago.
     url = await crearPago(token, pedido, `${origen}/api/mercadopago?pedido=${pedido.id}`);
   } catch (falla) {
-    // El cliente recibe el texto de siempre, y el dueño coordina el pago por el chat.
     console.error(falla);
     return null;
   }
@@ -113,7 +131,7 @@ async function botonDePago(tiendaId: number, enlace: string, origen: string) {
     type: "interactive",
     interactive: {
       type: "cta_url",
-      body: { text: `Recibimos tus datos. Total a pagar: ${soles(totalAPagar(pedido))}. Toca el botón para pagar con Mercado Pago.` },
+      body: { text: `Recibimos tus datos. Total a pagar: ${total}. Toca el botón para pagar con Mercado Pago.` },
       action: { name: "cta_url", parameters: { display_text: "Pagar", url } },
     },
   };

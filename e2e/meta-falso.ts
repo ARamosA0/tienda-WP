@@ -4,8 +4,17 @@ import { createServer } from "node:http";
 // Cada prueba registra su escenario con un código de registro propio, así las pruebas en paralelo no
 // se mezclan. falla: la llamada que responde con un error ("codigo", "numero", "suscripcion", "mensaje", o
 // la sincronización: "smb_app_state_sync" o "history"). "mensaje" es un error que Meta pide reintentar, y
-// "mensaje permanente", uno que no (pasaron 24 horas). Con "lento", el envío de un mensaje tarda 2 segundos.
-type Escenario = { codigo: string; waba: string; numeroId: string; telefono: string; falla?: string };
+// "mensaje permanente", uno que no (pasaron 24 horas). Con "lento", el envío de un mensaje tarda 2 segundos. Con
+// "medio", falla pedir la dirección de un archivo. medios: los archivos que mandó el cliente, por id.
+type Medio = { mime_type: string; base64?: string; bytes?: number };
+type Escenario = {
+  codigo: string;
+  waba: string;
+  numeroId: string;
+  telefono: string;
+  falla?: string;
+  medios?: Record<string, Medio>;
+};
 const escenarios = new Map<string, Escenario>();
 const llamadas = new Map<string, object[]>();
 // Como Meta: cada sincronización se acepta una sola vez por número.
@@ -83,6 +92,23 @@ createServer(async (pedido, respuesta) => {
       contacts: [{ input: to, wa_id: to }],
       messages: [{ id: `wamid.${crypto.randomUUID()}` }],
     });
+  }
+  // Un archivo del cliente: primero su dirección, que se descarga con el mismo token. bytes: uno de ese tamaño.
+  const medio = escenario.medios?.[url.pathname.slice(1)];
+  if (pedido.method === "GET" && medio) {
+    if (escenario.falla === "medio") return responder(500, { error: { message: "Error de prueba", code: 131000 } });
+    const id = url.pathname.slice(1);
+    return responder(200, {
+      messaging_product: "whatsapp",
+      url: `${process.env.META_GRAPH_URL}/descargas/${id}`,
+      mime_type: medio.mime_type,
+      id,
+    });
+  }
+  const descarga = escenario.medios?.[url.pathname.replace(/^\/descargas\//, "")];
+  if (pedido.method === "GET" && url.pathname.startsWith("/descargas/") && descarga) {
+    respuesta.writeHead(200, { "content-type": descarga.mime_type });
+    return respuesta.end(descarga.bytes ? Buffer.alloc(descarga.bytes) : Buffer.from(descarga.base64!, "base64"));
   }
   responder(404, ERROR);
 }).listen(new URL(process.env.META_GRAPH_URL!).port);

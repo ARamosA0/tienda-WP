@@ -8,6 +8,7 @@ import { Categorias } from "./categorias";
 import { conectarMercadoPago } from "./acciones";
 import { ConectarWhatsapp, TerminarConexion } from "./conectar-whatsapp";
 import { FormularioEnvio } from "./formulario-envio";
+import { FormularioPagoManual } from "./formulario-pago-manual";
 import { FormularioTienda } from "./formulario";
 import { FormularioProducto } from "./formulario-producto";
 import { TablaProductos, type SearchParams } from "./tabla-productos";
@@ -65,6 +66,9 @@ async function Contenido({ searchParams }: { searchParams: SearchParams }) {
     .from("envios")
     .select("tipo, costo_centimos, se_suma, direccion");
   if (errorEnvios) throw errorEnvios;
+
+  const { data: pagoManual, error: errorPagoManual } = await supabase.from("pagos_manuales").select("datos").maybeSingle();
+  if (errorPagoManual) throw errorPagoManual;
 
   const host = (await headers()).get("host");
   // Una conexión por tienda (tienda_id es su clave): PostgREST devuelve un objeto o null, no una lista.
@@ -158,6 +162,8 @@ async function Contenido({ searchParams }: { searchParams: SearchParams }) {
       </dl>
 
       <FormularioEnvio guardados={envios as Envio[]} />
+
+      <FormularioPagoManual guardados={pagoManual?.datos ?? ""} />
 
       <Categorias tiendaId={tienda.id} categorias={categorias} />
 

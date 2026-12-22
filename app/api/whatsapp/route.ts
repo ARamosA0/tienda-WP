@@ -2,7 +2,8 @@ import type { NextRequest } from "next/server";
 import { INICIO_DEL_CARRITO, leerCodigo, lineasDelPedido, type Producto } from "@/lib/carrito";
 import { firmaValida } from "@/lib/firma";
 import { confirmacionDeEnvio, preguntaDeEnvio, type Envio } from "@/lib/envio";
-import { enviarMensaje, esPasajero } from "@/lib/meta";
+import { createHash } from "node:crypto";
+import { descargarMedio, enviarMensaje, esPasajero } from "@/lib/meta";
 import { clienteAdmin } from "@/lib/supabase/admin";
 
 // Avisos de Meta (webhooks) para los números de WhatsApp conectados.
@@ -63,7 +64,21 @@ type Mensaje = {
   type: string;
   text?: { body?: string };
   interactive?: { type: string; button_reply?: { id: string } };
+  image?: Medio;
+  document?: Medio;
 };
+
+type Medio = { id: string; mime_type: string };
+
+// Lo que se acepta como comprobante de un pago manual, con la extensión de su archivo.
+const COMPROBANTES: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "application/pdf": "pdf",
+};
+const MAXIMO_COMPROBANTE = 10 * 1024 * 1024;
+const COMPROBANTE_RECIBIDO = "Recibimos tu comprobante. La tienda lo revisa y te confirma por aquí.";
 
 type Contacto = { wa_id?: string; user_id?: string; profile?: { name?: string } };
 
@@ -84,7 +99,11 @@ async function atenderMensajes(
     const partes = /^envio:(\d+):(delivery|recojo|agencia)$/.exec(id ?? "");
     return partes ? [{ mensaje, pedido: Number(partes[1]), tipo: partes[2] }] : [];
   });
-  if (!carritos.length && !toques.length) return;
+  const comprobantes = mensajes.flatMap((mensaje) => {
+    const medio = mensaje.type === "image" ? mensaje.image : mensaje.type === "document" ? mensaje.document : undefined;
+    return medio && COMPROBANTES[medio.mime_type] ? [{ mensaje, medio }] : [];
+  });
+  if (!carritos.length && !toques.length && !comprobantes.length) return;
   const admin = clienteAdmin();
   const numeroId = String(value.metadata?.phone_number_id);
   const { data: conexion, error } = await admin
@@ -180,6 +199,49 @@ async function atenderMensajes(
     if (error) throw error;
     // Sin envío anotado (otro toque ya eligió, o el pedido no es de este cliente): no se responde.
     if (elegido) await responder(mensaje, confirmacionDeEnvio(elegido, `${origen}/${slug}/datos/${elegido.enlace}`), false);
+  }
+  for (const { mensaje, medio } of comprobantes) {
+    // Va al pedido por pagar a mano más reciente del cliente. Sin uno, es un archivo más del chat.
+    const { data: pedido, error } = await admin
+      .from("pedidos")
+      .select("id")
+      .eq("tienda_id", tiendaId)
+      .eq("cliente_id", clienteDe(mensaje))
+      .eq("estado", "falta_pago")
+      .eq("forma_de_pago", "manual")
+      .order("numero", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    if (!pedido) continue;
+    // Meta puede repetir el aviso: el archivo ya guardado no se descarga otra vez.
+    const { data: guardado, error: errorAlBuscar } = await admin
+      .from("comprobantes")
+      .select("mensaje_id")
+      .eq("mensaje_id", String(mensaje.id))
+      .maybeSingle();
+    if (errorAlBuscar) throw errorAlBuscar;
+    if (!guardado) {
+      const archivo = await descargarMedio(medio.id, numeroId, token);
+      if (archivo.byteLength > MAXIMO_COMPROBANTE) {
+        // El dueño lo ve en su app.
+        console.error(`El comprobante del mensaje ${mensaje.id} pesa ${archivo.byteLength} bytes: no se adjunta`);
+        continue;
+      }
+      // El id del mensaje puede traer caracteres que no van en una ruta. El mismo mensaje da la misma ruta.
+      const nombre = createHash("sha256").update(String(mensaje.id)).digest("hex").slice(0, 32);
+      const ruta = `${tiendaId}/${pedido.id}-${nombre}.${COMPROBANTES[medio.mime_type]}`;
+      const { error: errorAlSubir } = await admin.storage
+        .from("comprobantes")
+        .upload(ruta, archivo, { contentType: medio.mime_type, upsert: true });
+      if (errorAlSubir) throw errorAlSubir;
+      const { error: errorAlGuardar } = await admin
+        .from("comprobantes")
+        .insert({ mensaje_id: String(mensaje.id), pedido_id: pedido.id, ruta });
+      // 23505: otro intento lo guardó en ese momento.
+      if (errorAlGuardar && errorAlGuardar.code !== "23505") throw errorAlGuardar;
+    }
+    await responder(mensaje, { type: "text", text: { body: COMPROBANTE_RECIBIDO } }, false);
   }
 }
 
