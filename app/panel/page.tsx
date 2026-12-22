@@ -8,6 +8,7 @@ import { Categorias } from "./categorias";
 import { conectarMercadoPago } from "./acciones";
 import { ConectarWhatsapp, TerminarConexion } from "./conectar-whatsapp";
 import { FormularioEnvio } from "./formulario-envio";
+import { FormularioModoDelChat } from "./formulario-modo-del-chat";
 import { FormularioPagoManual } from "./formulario-pago-manual";
 import { FormularioTienda } from "./formulario";
 import { FormularioProducto } from "./formulario-producto";
@@ -42,7 +43,7 @@ async function Contenido({ searchParams }: { searchParams: SearchParams }) {
   // La regla de acceso solo deja ver la tienda del dueño con sesión.
   const { data: tienda, error } = await supabase
     .from("tiendas")
-    .select("id, slug, whatsapp, conexiones_whatsapp (estado), cuentas_mercado_pago (conectada_en)")
+    .select("id, slug, whatsapp, modo_del_chat, conexiones_whatsapp (estado), cuentas_mercado_pago (conectada_en)")
     .maybeSingle();
   if (error) throw error;
 
@@ -164,6 +165,7 @@ async function Contenido({ searchParams }: { searchParams: SearchParams }) {
       <FormularioEnvio guardados={envios as Envio[]} />
 
       <FormularioPagoManual guardados={pagoManual?.datos ?? ""} />
+      <FormularioModoDelChat tienda={tienda.id} guardado={tienda.modo_del_chat} />
 
       <Categorias tiendaId={tienda.id} categorias={categorias} />
 

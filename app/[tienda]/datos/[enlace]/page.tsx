@@ -31,13 +31,18 @@ async function Datos({ params }: { params: Params }) {
   const { data: pedido, error } = await clienteAdmin()
     .from("pedidos")
     .select(
-      "numero, estado, total_centimos, tiendas (slug, cuentas_mercado_pago (tienda_id), pagos_manuales (tienda_id)), envio_tipo, envio_centimos, envio_se_suma, envio_direccion, datos_en, lineas_de_pedido (orden, nombre, cantidad, precio_centimos)",
+      "numero, estado, total_centimos, tiendas (slug, modo_del_chat, cuentas_mercado_pago (tienda_id), pagos_manuales (tienda_id)), envio_tipo, envio_centimos, envio_se_suma, envio_direccion, datos_en, lineas_de_pedido (orden, nombre, cantidad, precio_centimos)",
     )
     .eq("enlace", enlace)
     .order("orden", { referencedTable: "lineas_de_pedido" })
     .maybeSingle();
   if (error) throw error;
-  const deLaTienda = pedido?.tiendas as unknown as { slug: string; cuentas_mercado_pago: object | null; pagos_manuales: object | null };
+  const deLaTienda = pedido?.tiendas as unknown as {
+    slug: string;
+    modo_del_chat: string;
+    cuentas_mercado_pago: object | null;
+    pagos_manuales: object | null;
+  };
   // El enlace de un pedido de otra tienda tampoco sirve con el link de esta.
   if (!pedido || deLaTienda.slug !== tienda) notFound();
   if (pedido.datos_en) {
@@ -49,7 +54,8 @@ async function Datos({ params }: { params: Params }) {
     );
   }
   // Por ejemplo, el dueño lo canceló. Sin envío no se manda el enlace.
-  if (pedido.estado !== "reservado" || !pedido.envio_tipo) {
+  // En manual, el dueño pide los datos por el chat (guardar_datos_del_cliente tampoco los guarda).
+  if (pedido.estado !== "reservado" || !pedido.envio_tipo || deLaTienda.modo_del_chat === "manual") {
     return (
       <>
         <h1 className="text-2xl font-semibold">Este pedido ya no recibe datos</h1>

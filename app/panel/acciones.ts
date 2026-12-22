@@ -475,3 +475,20 @@ export async function guardarPagoManual(_estado: unknown, formulario: FormData) 
   refresh();
   return { guardado: true as const };
 }
+
+export async function guardarModoDelChat(_estado: unknown, formulario: FormData) {
+  const modo = String(formulario.get("modo") ?? "");
+  const supabase = await clienteSupabase();
+  // Sin sesión, la tienda no es del dueño: no cambia nada.
+  const { data, error } = await supabase
+    .from("tiendas")
+    .update({ modo_del_chat: modo })
+    .eq("id", Number(formulario.get("tienda")))
+    .select("id");
+  if (error || !data.length) {
+    const mensaje = error ? mensajeDe(error) : "Tu sesión terminó. Entra otra vez en otra pestaña y vuelve a intentarlo aquí.";
+    return { mensaje, modo };
+  }
+  refresh();
+  return { guardado: true as const };
+}

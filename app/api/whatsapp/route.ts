@@ -108,7 +108,7 @@ async function atenderMensajes(
   const numeroId = String(value.metadata?.phone_number_id);
   const { data: conexion, error } = await admin
     .from("conexiones_whatsapp")
-    .select("tienda_id, tiendas (slug)")
+    .select("tienda_id, tiendas (slug, modo_del_chat)")
     .eq("numero_id", numeroId)
     // Pendiente, Meta todavía no terminó de conectarla. Desconectada, el dueño ya no la usa con la plataforma.
     .eq("estado", "conectado")
@@ -156,7 +156,9 @@ async function atenderMensajes(
     if (errorAlMarcar) console.error(errorAlMarcar);
   }
 
-  const { slug } = conexion.tiendas as unknown as { slug: string };
+  const { slug, modo_del_chat } = conexion.tiendas as unknown as { slug: string; modo_del_chat: string };
+  // En manual, el dueño sigue la conversación desde su app: solo se responde el carrito.
+  const manual = modo_del_chat === "manual";
   let productos: Producto[] | undefined;
   let envios: Envio[] | undefined;
   for (const mensaje of carritos) {
@@ -182,13 +184,13 @@ async function atenderMensajes(
       if (error) throw error;
       pedido = data;
     }
-    if (pedido) envios ??= await enviosDe(tiendaId);
+    if (pedido && !manual) envios ??= await enviosDe(tiendaId);
     // Con envíos, la respuesta pregunta cuál quiere el cliente. Sin pedido, no hay a qué anotarlo.
     const respuesta =
       pedido && envios?.length ? preguntaDeEnvio(pedido, envios) : { type: "text", text: { body: RESPUESTA } };
     await responder(mensaje, respuesta, true);
   }
-  for (const { mensaje, pedido, tipo } of toques) {
+  for (const { mensaje, pedido, tipo } of manual ? [] : toques) {
     const { data: elegido, error } = await admin.rpc("elegir_envio", {
       pedido,
       en_tienda: tiendaId,
@@ -200,7 +202,7 @@ async function atenderMensajes(
     // Sin envío anotado (otro toque ya eligió, o el pedido no es de este cliente): no se responde.
     if (elegido) await responder(mensaje, confirmacionDeEnvio(elegido, `${origen}/${slug}/datos/${elegido.enlace}`), false);
   }
-  for (const { mensaje, medio } of comprobantes) {
+  for (const { mensaje, medio } of manual ? [] : comprobantes) {
     // Va al pedido por pagar a mano más reciente del cliente. Sin uno, es un archivo más del chat.
     const { data: pedido, error } = await admin
       .from("pedidos")
