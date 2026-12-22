@@ -10,6 +10,7 @@ import {
   enviarAviso,
   enviosAMeta,
   mediosDeMeta,
+  numeroDeAntes,
   sesionDe,
   textoDeCliente,
   tiendaConectada,
@@ -40,9 +41,35 @@ test("el dueño elige Manual y queda así al volver al panel; empieza en Automá
   await expect(seccion(page).getByLabel("Automático")).toBeChecked();
 });
 
+test("si la sesión terminó, guardar el modo del chat avisa qué pasó y no lo cambia", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  await page.waitForLoadState("networkidle");
+  await page.context().clearCookies();
+  await seccion(page).getByLabel("Manual").check();
+  await seccion(page).getByRole("button", { name: "Guardar modo del chat" }).click();
+  await expect(seccion(page).getByRole("alert")).toHaveText(
+    "Tu sesión terminó. Entra otra vez en otra pestaña y vuelve a intentarlo aquí.",
+  );
+  await expect(seccion(page).getByLabel("Manual")).toBeChecked();
+  const { data } = await admin.from("modos_del_chat").select("modo").eq("tienda_id", tienda.id);
+  expect(data).toEqual([]);
+});
+
+test("el dueño cambia el modo del chat aunque su número de WhatsApp tenga el formato de antes", async ({ page }) => {
+  const tienda = await entrarComoDuenoConTienda(page);
+  // Un celular con un dígito menos, que la regla anterior aceptaba. Al azar: los números son únicos.
+  numeroDeAntes(tienda.id, `+519${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`);
+  await page.reload({ waitUntil: "networkidle" });
+  await seccion(page).getByLabel("Manual").check();
+  await seccion(page).getByRole("button", { name: "Guardar modo del chat" }).click();
+  await expect(seccion(page).getByRole("status")).toHaveText("Guardado.");
+  await page.reload();
+  await expect(seccion(page).getByLabel("Manual")).toBeChecked();
+});
+
 // Como lo guarda el dueño desde el panel.
-async function aManual({ cuenta, tienda }: { cuenta: Parameters<typeof sesionDe>[0]; tienda: { id: number } }) {
-  const { error } = await (await sesionDe(cuenta)).from("tiendas").update({ modo_del_chat: "manual" }).eq("id", tienda.id);
+async function aManual({ cuenta }: { cuenta: Parameters<typeof sesionDe>[0] }) {
+  const { error } = await (await sesionDe(cuenta)).rpc("guardar_modo_del_chat", { modo: "manual" });
   if (error) throw error;
 }
 
@@ -132,28 +159,30 @@ test("en Manual, un comprobante no se adjunta ni se responde", async ({ request 
   expect(comprobantes).toEqual([]);
 });
 
-test("ningún otro dueño, ni nadie sin sesión, puede cambiar el modo de una tienda, y el dueño no puede cambiar otra columna de su tienda", async () => {
+test("ningún otro dueño, ni nadie sin sesión, puede ver ni cambiar el modo del chat de una tienda, y el dueño no puede cambiar su tienda", async () => {
   const { cuenta, tienda } = await tiendaConectada();
   const otro = await tiendaConectada();
   const comoDueno = await sesionDe(cuenta);
+  const comoOtro = await sesionDe(otro.cuenta);
   const sinSesion = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!);
+  await aManual({ cuenta });
 
-  const { data: cambiadas } = await (await sesionDe(otro.cuenta))
-    .from("tiendas")
-    .update({ modo_del_chat: "manual" })
-    .eq("id", tienda.id)
-    .select("id");
-  expect(cambiadas).toEqual([]);
   for (const intento of [
-    sinSesion.from("tiendas").update({ modo_del_chat: "manual" }).eq("id", tienda.id),
+    sinSesion.from("modos_del_chat").select("modo"),
+    sinSesion.rpc("guardar_modo_del_chat", { modo: "automatico" }),
+    comoOtro.from("modos_del_chat").update({ modo: "automatico" }).eq("tienda_id", tienda.id),
     comoDueno.from("tiendas").update({ slug: "otro-link" }).eq("id", tienda.id),
-    comoDueno.from("tiendas").update({ dueno_id: otro.cuenta.id }).eq("id", tienda.id),
   ]) {
     expect((await intento).error?.code).toBe("42501");
   }
-  const { error } = await comoDueno.from("tiendas").update({ modo_del_chat: "a medias" }).eq("id", tienda.id);
-  expect(error?.message).toContain("tiendas_modo_del_chat");
+  expect((await comoOtro.from("modos_del_chat").select("modo").eq("tienda_id", tienda.id)).data).toEqual([]);
+  expect((await comoOtro.from("modos_del_chat").insert({ tienda_id: tienda.id, modo: "automatico" })).error?.code).toBe("42501");
+  await comoOtro.from("modos_del_chat").delete().eq("tienda_id", tienda.id);
+  // Guarda el de su propia tienda.
+  expect((await comoOtro.rpc("guardar_modo_del_chat", { modo: "automatico" })).error).toBeNull();
+  const { error } = await comoDueno.rpc("guardar_modo_del_chat", { modo: "a medias" });
+  expect(error?.message).toContain("modos_del_chat_modo");
 
-  const { data } = await admin.from("tiendas").select("slug, modo_del_chat").eq("id", tienda.id).single();
-  expect(data).toEqual({ slug: tienda.slug, modo_del_chat: "automatico" });
+  const { data } = await admin.from("modos_del_chat").select("modo").eq("tienda_id", tienda.id);
+  expect(data).toEqual([{ modo: "manual" }]);
 });

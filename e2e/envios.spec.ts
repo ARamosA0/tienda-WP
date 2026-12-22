@@ -67,6 +67,15 @@ for (const { caso, preparar, aviso } of [
     },
     aviso: "Escribe la dirección donde se recoge, o deja de ofrecer el recojo.",
   },
+  {
+    // Va en el mensaje con el enlace al formulario, y Meta no acepta un texto de más de 1024 caracteres.
+    caso: "una dirección de recojo de más de 300 caracteres",
+    preparar: async (page: Page) => {
+      await tipo(page, "Recojo en tienda").getByLabel("Lo ofrezco").check();
+      await tipo(page, "Recojo en tienda").getByLabel("Dirección para recoger").fill("A".repeat(301));
+    },
+    aviso: "La dirección para recoger puede tener hasta 300 caracteres.",
+  },
 ]) {
   test(`${caso} muestra qué corregir, no guarda nada y conserva lo escrito`, async ({ page }) => {
     await entrarComoDuenoConTienda(page);
@@ -287,4 +296,21 @@ test("ningún dueño puede ver ni cambiar los envíos de otra tienda, ni el env�
   ]);
   const { data: elPedido } = await admin.from("pedidos").select("envio_tipo").eq("id", pedido).single();
   expect(elPedido?.envio_tipo).toBeNull();
+});
+
+test("un segundo carrito del mismo cliente dentro de 10 minutos crea su pedido y también recibe los botones de envío", async ({
+  request,
+}) => {
+  const { tienda, meta, whatsapp, carrito } = await tiendaConEnvios([DELIVERY]);
+  // Por ejemplo, el cliente corrige su carrito y lo manda otra vez.
+  for (const vez of [1, 2]) {
+    expect((await enviarAviso(request, avisoDeMensajes(meta, whatsapp, [textoDeCliente(carrito)]))).status(), `${vez}`).toBe(200);
+  }
+
+  const { data: pedidos } = await admin.from("pedidos").select("id").eq("tienda_id", tienda.id).order("numero");
+  const botones = (await enviosAMeta(meta)).map(
+    (cuerpo) => ((cuerpo as { interactive: unknown }).interactive as { action: { buttons: { reply: { id: string } }[] } }).action.buttons.map(({ reply }) => reply.id),
+  );
+  expect(botones).toEqual(pedidos!.map(({ id }) => [`envio:${id}:delivery`]));
+  expect(pedidos).toHaveLength(2);
 });

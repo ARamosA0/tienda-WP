@@ -451,3 +451,20 @@ export const archivoDeCliente = (tipo: "image" | "document", medio: { id: string
   text: undefined,
   [tipo]: { ...medio, sha256: "c3VtYS1kZS1wcnVlYmE=", ...(tipo === "document" && { filename: "comprobante.pdf" }) },
 });
+
+// Como las tiendas creadas antes de la regla de formato del número (tiendas_whatsapp_formato, que no revisa
+// las que ya existían): la quita, cambia el número y la vuelve a poner igual, en una transacción.
+export const numeroDeAntes = (tiendaId: number, numero: string) =>
+  execFileSync(
+    "psql",
+    ["-q", "-v", "ON_ERROR_STOP=1", "postgres://postgres:postgres@127.0.0.1:54322/postgres", "-v", `numero=${numero}`],
+    {
+      input: `select pg_get_constraintdef(oid) as regla from pg_constraint where conname = 'tiendas_whatsapp_formato' \\gset
+begin;
+alter table public.tiendas drop constraint tiendas_whatsapp_formato;
+update public.tiendas set whatsapp = :'numero' where id = ${Number(tiendaId)};
+alter table public.tiendas add constraint tiendas_whatsapp_formato :regla;
+commit;
+`,
+    },
+  );

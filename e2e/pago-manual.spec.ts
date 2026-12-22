@@ -213,8 +213,10 @@ test("un aviso repetido del comprobante se guarda y responde una vez; un archivo
   expect(guardados).toEqual([{ mensaje_id: repetido.id }, { mensaje_id: conFalla.id }]);
   expect(await textosA(meta)).toEqual([RECIBIDO, RECIBIDO]);
   // El repetido no se descarga otra vez.
-  const pedidas = ((await llamadasAMeta(meta.codigo)) as { ruta: string }[]).filter(({ ruta }) => ruta === "/2001");
-  expect(pedidas).toHaveLength(1);
+  const rutas = ((await llamadasAMeta(meta.codigo)) as { ruta: string }[]).map(({ ruta }) => ruta);
+  expect(rutas.filter((ruta) => ruta === "/2001")).toHaveLength(1);
+  // El de más de 10 MB no se descarga: Meta dice antes cuánto pesa.
+  expect(rutas).not.toContain("/descargas/2003");
 });
 
 test("ningún otro dueño, ni nadie sin sesión, puede ver ni cambiar los datos de pago de una tienda ni sus comprobantes; solo el servidor guarda comprobantes", async ({
@@ -255,4 +257,23 @@ test("ningún otro dueño, ni nadie sin sesión, puede ver ni cambiar los datos 
   const falso = Buffer.from(PNG, "base64");
   expect((await comprobantes(comoDueno).upload(`${tienda.id}/falso.png`, falso, { contentType: "image/png" })).error).not.toBeNull();
   expect((await comprobantes(comoDueno).createSignedUrl(comprobante.ruta, 60)).error).toBeNull();
+});
+
+test("si un comprobante ya no se puede descargar (Meta da un error que no se arregla reintentando, o el archivo ya no está), el aviso responde 200 y no se guarda ni se responde", async ({
+  request,
+}) => {
+  const { meta, whatsapp, pedido } = await porPagarAMano(request);
+  await mediosDeMeta(meta, {
+    "5001": { mime_type: "image/png", base64: PNG },
+    "5002": { mime_type: "image/png", perdido: true },
+  });
+  const avisar = async (archivo: object) => (await enviarAviso(request, avisoDeMensajes(meta, whatsapp, [archivo]))).status();
+  await fallaDeMeta(meta, "medio permanente");
+  expect(await avisar(archivoDeCliente("image", { id: "5001", mime_type: "image/png" }))).toBe(200);
+  await fallaDeMeta(meta);
+  expect(await avisar(archivoDeCliente("image", { id: "5002", mime_type: "image/png" }))).toBe(200);
+
+  const { data: guardados } = await admin.from("comprobantes").select("mensaje_id").eq("pedido_id", pedido.id);
+  expect(guardados).toEqual([]);
+  expect(await textosA(meta)).toEqual([]);
 });

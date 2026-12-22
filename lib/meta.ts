@@ -77,11 +77,20 @@ export const enviarMensaje = (
   });
 
 // Un archivo que mandó el cliente (una foto o un documento), con el token de la tienda. La dirección que da
-// Meta dura 5 minutos, y el id del aviso, 7 días.
-export async function descargarMedio(medioId: string, numeroId: string, token: string) {
-  const { url } = await llamar(`/${encodeURIComponent(medioId)}?phone_number_id=${numeroId}`, { token });
+// Meta dura 5 minutos, y el id del aviso, 7 días. Uno de más de maximo bytes no se descarga: null.
+export async function descargarMedio(medioId: string, numeroId: string, token: string, maximo: number) {
+  const { url, file_size } = await llamar(`/${encodeURIComponent(medioId)}?phone_number_id=${numeroId}`, { token });
+  // Meta acepta PDF de hasta 100 MB: bajarlo entero tardaría más que el tiempo de espera.
+  if (file_size > maximo) return null;
   const respuesta = await fetch(url, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) });
-  // Sin código: se reintenta (esPasajero).
-  if (!respuesta.ok) throw new Error(`Meta respondió ${respuesta.status} al descargar el medio ${medioId}`);
-  return new Uint8Array(await respuesta.arrayBuffer());
+  if (!respuesta.ok) {
+    // Un 4xx (por ejemplo, el archivo ya no está) no se arregla reintentando: va como código, que esPasajero no
+    // conoce. Sin código (un 5xx, o demasiadas descargas), se reintenta.
+    const permanente = respuesta.status < 500 && respuesta.status !== 408 && respuesta.status !== 429;
+    throw Object.assign(new Error(`Meta respondió ${respuesta.status} al descargar el medio ${medioId}`), {
+      codigo: permanente ? respuesta.status : undefined,
+    });
+  }
+  const archivo = new Uint8Array(await respuesta.arrayBuffer());
+  return archivo.byteLength > maximo ? null : archivo;
 }

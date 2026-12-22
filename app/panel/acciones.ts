@@ -42,6 +42,7 @@ const mensajes: Record<string, string> = {
   variantes_ya_no_existe: "Una variante ya no existe. Recarga la página para ver tu lista.",
   categorias_nombre_no_vacio: "Escribe el nombre de la categoría.",
   envios_recojo_con_direccion: "Escribe la dirección donde se recoge, o deja de ofrecer el recojo.",
+  envios_direccion_corta: "La dirección para recoger puede tener hasta 300 caracteres.",
   pagos_manuales_datos: "Los datos de pago pueden tener hasta 500 caracteres.",
   categorias_nombre_unico: "Ya tienes una categoría con ese nombre.",
   // Se quitó en otra pestaña mientras el diálogo del producto estaba abierto.
@@ -479,14 +480,13 @@ export async function guardarPagoManual(_estado: unknown, formulario: FormData) 
 export async function guardarModoDelChat(_estado: unknown, formulario: FormData) {
   const modo = String(formulario.get("modo") ?? "");
   const supabase = await clienteSupabase();
-  // Sin sesión, la tienda no es del dueño: no cambia nada.
-  const { data, error } = await supabase
-    .from("tiendas")
-    .update({ modo_del_chat: modo })
-    .eq("id", Number(formulario.get("tienda")))
-    .select("id");
-  if (error || !data.length) {
-    const mensaje = error ? mensajeDe(error) : "Tu sesión terminó. Entra otra vez en otra pestaña y vuelve a intentarlo aquí.";
+  const { error } = await supabase.rpc("guardar_modo_del_chat", { modo });
+  if (error) {
+    // Sin sesión, Postgres responde que no hay permiso (42501).
+    const mensaje =
+      error.code === "42501"
+        ? "Tu sesión terminó. Entra otra vez en otra pestaña y vuelve a intentarlo aquí."
+        : mensajeDe(error);
     return { mensaje, modo };
   }
   refresh();

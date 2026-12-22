@@ -5,8 +5,9 @@ import { createServer } from "node:http";
 // se mezclan. falla: la llamada que responde con un error ("codigo", "numero", "suscripcion", "mensaje", o
 // la sincronización: "smb_app_state_sync" o "history"). "mensaje" es un error que Meta pide reintentar, y
 // "mensaje permanente", uno que no (pasaron 24 horas). Con "lento", el envío de un mensaje tarda 2 segundos. Con
-// "medio", falla pedir la dirección de un archivo. medios: los archivos que mandó el cliente, por id.
-type Medio = { mime_type: string; base64?: string; bytes?: number };
+// "medio", falla pedir la dirección de un archivo, y con "medio permanente", con un error que no se arregla
+// reintentando. medios: los archivos que mandó el cliente, por id. perdido: su descarga responde 404.
+type Medio = { mime_type: string; base64?: string; bytes?: number; perdido?: boolean };
 type Escenario = {
   codigo: string;
   waba: string;
@@ -97,16 +98,19 @@ createServer(async (pedido, respuesta) => {
   const medio = escenario.medios?.[url.pathname.slice(1)];
   if (pedido.method === "GET" && medio) {
     if (escenario.falla === "medio") return responder(500, { error: { message: "Error de prueba", code: 131000 } });
+    if (escenario.falla === "medio permanente") return responder(400, { error: { message: "Invalid parameter", code: 100 } });
     const id = url.pathname.slice(1);
     return responder(200, {
       messaging_product: "whatsapp",
       url: `${process.env.META_GRAPH_URL}/descargas/${id}`,
       mime_type: medio.mime_type,
+      file_size: medio.bytes ?? Buffer.from(medio.base64 ?? "", "base64").length,
       id,
     });
   }
   const descarga = escenario.medios?.[url.pathname.replace(/^\/descargas\//, "")];
   if (pedido.method === "GET" && url.pathname.startsWith("/descargas/") && descarga) {
+    if (descarga.perdido) return responder(404, ERROR);
     respuesta.writeHead(200, { "content-type": descarga.mime_type });
     return respuesta.end(descarga.bytes ? Buffer.alloc(descarga.bytes) : Buffer.from(descarga.base64!, "base64"));
   }

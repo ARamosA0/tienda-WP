@@ -43,7 +43,7 @@ async function Contenido({ searchParams }: { searchParams: SearchParams }) {
   // La regla de acceso solo deja ver la tienda del dueño con sesión.
   const { data: tienda, error } = await supabase
     .from("tiendas")
-    .select("id, slug, whatsapp, modo_del_chat, conexiones_whatsapp (estado), cuentas_mercado_pago (conectada_en)")
+    .select("id, slug, whatsapp, modos_del_chat (modo), conexiones_whatsapp (estado), cuentas_mercado_pago (conectada_en)")
     .maybeSingle();
   if (error) throw error;
 
@@ -77,6 +77,7 @@ async function Contenido({ searchParams }: { searchParams: SearchParams }) {
   const conectado = conexion?.estado === "conectado";
   const pendiente = conexion?.estado === "pendiente";
   const mercadoPago = tienda.cuentas_mercado_pago as unknown as { conectada_en: string } | null;
+  const modoDelChat = tienda.modos_del_chat as unknown as { modo: string } | null;
   const noSeConecto = (await searchParams).mercado_pago === "error";
   return (
     <>
@@ -165,7 +166,7 @@ async function Contenido({ searchParams }: { searchParams: SearchParams }) {
       <FormularioEnvio guardados={envios as Envio[]} />
 
       <FormularioPagoManual guardados={pagoManual?.datos ?? ""} />
-      <FormularioModoDelChat tienda={tienda.id} guardado={tienda.modo_del_chat} />
+      <FormularioModoDelChat guardado={modoDelChat?.modo ?? "automatico"} />
 
       <Categorias tiendaId={tienda.id} categorias={categorias} />
 

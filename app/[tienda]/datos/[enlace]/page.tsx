@@ -31,7 +31,7 @@ async function Datos({ params }: { params: Params }) {
   const { data: pedido, error } = await clienteAdmin()
     .from("pedidos")
     .select(
-      "numero, estado, total_centimos, tiendas (slug, modo_del_chat, cuentas_mercado_pago (tienda_id), pagos_manuales (tienda_id)), envio_tipo, envio_centimos, envio_se_suma, envio_direccion, datos_en, lineas_de_pedido (orden, nombre, cantidad, precio_centimos)",
+      "numero, estado, total_centimos, tiendas (slug, modos_del_chat (modo), cuentas_mercado_pago (tienda_id), pagos_manuales (tienda_id)), envio_tipo, envio_centimos, envio_se_suma, envio_direccion, datos_en, lineas_de_pedido (orden, nombre, cantidad, precio_centimos)",
     )
     .eq("enlace", enlace)
     .order("orden", { referencedTable: "lineas_de_pedido" })
@@ -39,7 +39,7 @@ async function Datos({ params }: { params: Params }) {
   if (error) throw error;
   const deLaTienda = pedido?.tiendas as unknown as {
     slug: string;
-    modo_del_chat: string;
+    modos_del_chat: { modo: string } | null;
     cuentas_mercado_pago: object | null;
     pagos_manuales: object | null;
   };
@@ -55,7 +55,7 @@ async function Datos({ params }: { params: Params }) {
   }
   // Por ejemplo, el dueño lo canceló. Sin envío no se manda el enlace.
   // En manual, el dueño pide los datos por el chat (guardar_datos_del_cliente tampoco los guarda).
-  if (pedido.estado !== "reservado" || !pedido.envio_tipo || deLaTienda.modo_del_chat === "manual") {
+  if (pedido.estado !== "reservado" || !pedido.envio_tipo || deLaTienda.modos_del_chat?.modo === "manual") {
     return (
       <>
         <h1 className="text-2xl font-semibold">Este pedido ya no recibe datos</h1>

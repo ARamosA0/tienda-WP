@@ -27,6 +27,8 @@ export async function POST(request: NextRequest) {
   // No se cree en el aviso (su firma no está documentada): el pago se le pide a Mercado Pago, con el token del
   // dueño. Vale si está aprobado y es de este pedido, en soles y por su total.
   const pago = await pagoDe(token, pagoId);
+  // Por ejemplo, el dueño conectó otra cuenta después de que el chat mandó el botón (13c del backlog).
+  if (!pago) console.error(`El pago ${pagoId} del pedido ${pedido.id} no es de la cuenta de Mercado Pago conectada`);
   const valido =
     pago?.status === "approved" &&
     pago.external_reference === String(pedido.id) &&

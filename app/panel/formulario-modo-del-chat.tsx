@@ -17,7 +17,7 @@ const MODOS = [
 ];
 
 // Cómo siguen todas las conversaciones de la tienda después del primer mensaje, que siempre es automático.
-export function FormularioModoDelChat({ tienda, guardado }: { tienda: number; guardado: string }) {
+export function FormularioModoDelChat({ guardado }: { guardado: string }) {
   const [estado, accion, guardando] = useActionState(guardarModoDelChat, null);
 
   return (
@@ -25,7 +25,6 @@ export function FormularioModoDelChat({ tienda, guardado }: { tienda: number; gu
       <h2 className="text-lg font-semibold">Modo del chat</h2>
       <p className="mt-1 text-sm text-muted">El primer mensaje siempre es automático. Después:</p>
       <form action={accion} className="mt-4 flex flex-col gap-3">
-        <input type="hidden" name="tienda" value={tienda} />
         {MODOS.map(({ valor, nombre, detalle }) => (
           <label key={valor} className="flex items-start gap-3 rounded-lg border border-line p-3">
             <input

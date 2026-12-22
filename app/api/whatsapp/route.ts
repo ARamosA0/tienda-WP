@@ -108,7 +108,7 @@ async function atenderMensajes(
   const numeroId = String(value.metadata?.phone_number_id);
   const { data: conexion, error } = await admin
     .from("conexiones_whatsapp")
-    .select("tienda_id, tiendas (slug, modo_del_chat)")
+    .select("tienda_id, tiendas (slug, modos_del_chat (modo))")
     .eq("numero_id", numeroId)
     // Pendiente, Meta todavía no terminó de conectarla. Desconectada, el dueño ya no la usa con la plataforma.
     .eq("estado", "conectado")
@@ -156,9 +156,9 @@ async function atenderMensajes(
     if (errorAlMarcar) console.error(errorAlMarcar);
   }
 
-  const { slug, modo_del_chat } = conexion.tiendas as unknown as { slug: string; modo_del_chat: string };
+  const { slug, modos_del_chat } = conexion.tiendas as unknown as { slug: string; modos_del_chat: { modo: string } | null };
   // En manual, el dueño sigue la conversación desde su app: solo se responde el carrito.
-  const manual = modo_del_chat === "manual";
+  const manual = modos_del_chat?.modo === "manual";
   let productos: Producto[] | undefined;
   let envios: Envio[] | undefined;
   for (const mensaje of carritos) {
@@ -188,7 +188,9 @@ async function atenderMensajes(
     // Con envíos, la respuesta pregunta cuál quiere el cliente. Sin pedido, no hay a qué anotarlo.
     const respuesta =
       pedido && envios?.length ? preguntaDeEnvio(pedido, envios) : { type: "text", text: { body: RESPUESTA } };
-    await responder(mensaje, respuesta, true);
+    // Un carrito que crea su pedido siempre se responde: sin los botones, el pedido no avanza. El límite es para
+    // los textos que empiezan como el carrito y no crean nada.
+    await responder(mensaje, respuesta, !pedido);
   }
   for (const { mensaje, pedido, tipo } of manual ? [] : toques) {
     const { data: elegido, error } = await admin.rpc("elegir_envio", {
@@ -224,10 +226,19 @@ async function atenderMensajes(
       .maybeSingle();
     if (errorAlBuscar) throw errorAlBuscar;
     if (!guardado) {
-      const archivo = await descargarMedio(medio.id, numeroId, token);
-      if (archivo.byteLength > MAXIMO_COMPROBANTE) {
+      let archivo: Uint8Array | null;
+      try {
+        archivo = await descargarMedio(medio.id, numeroId, token, MAXIMO_COMPROBANTE);
+      } catch (falla) {
+        // Si se arregla reintentando, Meta vuelve a mandar el aviso. Si no (por ejemplo, el cliente borró el
+        // archivo), el dueño lo ve en su app.
+        if (esPasajero(falla)) throw falla;
+        console.error(falla);
+        continue;
+      }
+      if (!archivo) {
         // El dueño lo ve en su app.
-        console.error(`El comprobante del mensaje ${mensaje.id} pesa ${archivo.byteLength} bytes: no se adjunta`);
+        console.error(`El comprobante del mensaje ${mensaje.id} pesa más de ${MAXIMO_COMPROBANTE} bytes: no se adjunta`);
         continue;
       }
       // El id del mensaje puede traer caracteres que no van en una ruta. El mismo mensaje da la misma ruta.
