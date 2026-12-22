@@ -224,6 +224,22 @@ test("el total suma los subtotales de todos los productos", async ({ page }) => 
   await expect(page.getByRole("region", { name: "Carrito" })).toContainText("Total: S/ 95.00");
 });
 
+// Los ids de los productos y las variantes de una tienda, por su nombre ("Polo", "Polo Rojo"): son los del
+// código del carrito.
+async function idsDe(link: string) {
+  const { data, error } = await admin
+    .from("productos")
+    .select("id, nombre, variantes (id, nombre), tiendas!inner (slug)")
+    .eq("tiendas.slug", link);
+  if (error) throw error;
+  return Object.fromEntries(
+    data.flatMap((producto) => [
+      [producto.nombre, producto.id],
+      ...producto.variantes.map((variante) => [`${producto.nombre} ${variante.nombre}`, variante.id]),
+    ]),
+  );
+}
+
 test("el botón de WhatsApp apunta a wa.me con el número de la tienda y el mensaje acordado", async ({
   page,
 }) => {
@@ -244,8 +260,11 @@ test("el botón de WhatsApp apunta a wa.me con el número de la tienda y el mens
   const enlace = page.getByRole("link", { name: "Enviar pedido por WhatsApp" });
   const url = new URL((await enlace.getAttribute("href"))!);
   expect(url.origin + url.pathname).toBe("https://wa.me/51987654321");
+  // La última línea es el código del carrito: el producto (p) o la variante (v), y la cantidad.
+  const ids = await idsDe("tienda-demo");
   expect(url.searchParams.get("text")).toBe(
-    "Hola, quiero hacer este pedido:\n- 2 x Polo negro: S/ 70.00\n- 1 x Gorra: S/ 25.00\nTotal: S/ 95.00",
+    "Hola, quiero hacer este pedido:\n- 2 x Polo negro: S/ 70.00\n- 1 x Gorra: S/ 25.00\nTotal: S/ 95.00\n" +
+      `Código: p${ids["Polo negro"]}x2 p${ids["Gorra"]}x1`,
   );
 });
 
@@ -618,8 +637,10 @@ test("el mensaje de WhatsApp incluye la opción elegida y su precio en cada lín
   const enlace = page.getByRole("link", { name: "Enviar pedido por WhatsApp" });
   const url = new URL((await enlace.getAttribute("href"))!);
   // En el orden del catálogo, no en el que se agregaron.
+  const ids = await idsDe(link);
   expect(url.searchParams.get("text")).toBe(
-    "Hola, quiero hacer este pedido:\n- 2 x Polo (Rojo, M): S/ 70.00\n- 1 x Polo (Azul): S/ 20.00\nTotal: S/ 90.00",
+    "Hola, quiero hacer este pedido:\n- 2 x Polo (Rojo, M): S/ 70.00\n- 1 x Polo (Azul): S/ 20.00\nTotal: S/ 90.00\n" +
+      `Código: v${ids["Polo M"]}x2 v${ids["Polo Azul"]}x1`,
   );
 });
 
@@ -854,7 +875,39 @@ test("el carrito y el mensaje de WhatsApp usan los precios rebajados, en cada l�
   await expect(carrito.getByText("S/ 18538.26")).toBeVisible();
   const enlace = page.getByRole("link", { name: "Enviar pedido por WhatsApp" });
   const url = new URL((await enlace.getAttribute("href"))!);
+  const ids = await idsDe(link);
   expect(url.searchParams.get("text")).toBe(
-    "Hola, quiero hacer este pedido:\n- 2 x Polo: S/ 18518.26\n- 1 x Gorra (Roja): S/ 20.00\nTotal: S/ 18538.26",
+    "Hola, quiero hacer este pedido:\n- 2 x Polo: S/ 18518.26\n- 1 x Gorra (Roja): S/ 20.00\nTotal: S/ 18538.26\n" +
+      `Código: p${ids["Polo"]}x2 v${ids["Gorra Roja"]}x1`,
   );
+});
+
+test("si el dueño quita la variante o la categoría que el cliente eligió, al volver al catálogo dentro de la app se ve sin elegir", async ({
+  page,
+}) => {
+  const slug = await tiendaCon({ nombre: "Polo", descripcion: "Algodón", variantes: ["Rojo", "Azul"], categorias: ["Polos", "Verano"] });
+  await page.goto(`/${slug}`);
+  const polo = page.getByRole("article").filter({ hasText: "Polo" });
+  await polo.getByRole("radio", { name: "Rojo", exact: true }).check();
+  await page.getByRole("radio", { name: "Polos" }).check();
+
+  // Sale a la portada y vuelve dentro de la app: Next conserva el catálogo oculto, con lo elegido. El
+  // catálogo no tiene links a otra página: se usa el router de Next, que está en window para depurar.
+  const irA = (direccion: string) =>
+    page.evaluate((direccion) => (window as unknown as { next: { router: { push(d: string): void } } }).next.router.push(direccion), direccion);
+  await irA("/");
+  await expect(page).toHaveURL("/");
+  const { data: tienda, error } = await admin.from("tiendas").select("id, productos (id)").eq("slug", slug).single();
+  if (error) throw error;
+  const [{ error: errorVariante }, { error: errorCategoria }] = await Promise.all([
+    admin.from("variantes").delete().eq("producto_id", tienda.productos[0].id).eq("nombre", "Rojo"),
+    admin.from("categorias").delete().eq("tienda_id", tienda.id).eq("nombre", "Polos"),
+  ]);
+  if (errorVariante) throw errorVariante;
+  if (errorCategoria) throw errorCategoria;
+  await irA(`/${slug}`);
+
+  await expect(polo).toBeVisible();
+  await expect(polo.getByRole("radio", { name: "Azul", exact: true })).not.toBeChecked();
+  await expect(page.getByRole("radio", { name: "Todas" })).toBeChecked();
 });

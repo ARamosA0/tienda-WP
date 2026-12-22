@@ -1,64 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { conDescuento, etiquetaDe, type Descuento } from "@/lib/descuento";
+import { claveDe, opcionesDe, type Producto } from "@/lib/carrito";
+import { etiquetaDe } from "@/lib/descuento";
 import { soles } from "@/lib/precio";
 import { direccionDeFoto } from "@/lib/producto";
-
-export type Producto = {
-  id: number;
-  nombre: string;
-  descripcion: string;
-  precio_centimos: number;
-  foto: string;
-  categoria_ids: number[];
-  descuentos: Descuento[];
-  // Las subvariantes tienen el id de su variante en variante_id.
-  variantes: Variante[];
-};
-
-export type Variante = {
-  id: number;
-  nombre: string;
-  variante_id: number | null;
-  precio_centimos: number | null;
-  descripcion: string;
-};
-
-// id es la variante o subvariante (vacío en un producto sin variantes), y varianteId su variante.
-type Opcion = { id?: number; varianteId?: number; clave: string; nombre: string; precio_centimos: number };
-
-// Lo que el cliente puede agregar al carrito, con su nombre y su precio ya rebajado: el producto si
-// no tiene variantes; si tiene, las variantes sin subvariantes y las subvariantes. antes es el precio
-// sin el descuento, y descuento el que se aplicó, o null.
-export function opcionesDe(producto: Producto) {
-  return opcionesSinDescuento(producto).map((opcion) => {
-    const { precio, descuento } = conDescuento(opcion.precio_centimos, producto.descuentos);
-    return { ...opcion, antes: opcion.precio_centimos, precio_centimos: precio, descuento };
-  });
-}
-
-function opcionesSinDescuento(producto: Producto): Opcion[] {
-  const variantes = producto.variantes.filter((variante) => !variante.variante_id);
-  if (!variantes.length) {
-    return [{ clave: claveDe(producto), nombre: producto.nombre, precio_centimos: producto.precio_centimos }];
-  }
-  return variantes.flatMap((variante) => {
-    const subvariantes = producto.variantes.filter((otra) => otra.variante_id === variante.id);
-    return (subvariantes.length ? subvariantes : [undefined]).map((subvariante) => ({
-      id: (subvariante ?? variante).id,
-      varianteId: variante.id,
-      clave: claveDe(producto, (subvariante ?? variante).id),
-      nombre: `${producto.nombre} (${subvariante ? `${variante.nombre}, ${subvariante.nombre}` : variante.nombre})`,
-      // Sin precio propio, una subvariante cuesta lo que su variante, y una variante lo que el producto.
-      precio_centimos: subvariante?.precio_centimos ?? variante.precio_centimos ?? producto.precio_centimos,
-    }));
-  });
-}
-
-// Lo que el cliente agrega al carrito: el producto, o la variante que eligió.
-export const claveDe = (producto: Producto, varianteId?: number) =>
-  varianteId ? `v${varianteId}` : `p${producto.id}`;
 
 export type Categoria = { id: number; nombre: string };
 
@@ -73,7 +19,9 @@ export function Catalogo({
   onAgregar: (clave: string) => void;
 }) {
   // Sin elegir es "Todas".
-  const [categoriaId, setCategoriaId] = useState<number>();
+  const [categoriaElegida, setCategoriaId] = useState<number>();
+  // Al volver al catálogo dentro de la app, Next conserva lo elegido aunque el dueño ya lo haya quitado.
+  const categoriaId = categorias.some(({ id }) => id === categoriaElegida) ? categoriaElegida : undefined;
   const visibles = productos.filter((producto) => !categoriaId || producto.categoria_ids.includes(categoriaId));
 
   return (
@@ -111,14 +59,17 @@ export function Catalogo({
 }
 
 function Tarjeta({ producto, onAgregar }: { producto: Producto; onAgregar: (clave: string) => void }) {
-  const [varianteId, setVarianteId] = useState<number>();
-  const [subvarianteId, setSubvarianteId] = useState<number>();
+  const [varianteElegida, setVarianteId] = useState<number>();
+  const [subvarianteElegida, setSubvarianteId] = useState<number>();
   // "Elige una opción": tocó "Agregar" sin elegir hasta el final.
   const [falta, setFalta] = useState(false);
   const variantes = producto.variantes.filter((variante) => !variante.variante_id);
+  // Al volver al catálogo dentro de la app, Next conserva lo elegido aunque el dueño ya lo haya quitado.
+  const variante = variantes.find((otra) => otra.id === varianteElegida);
+  const varianteId = variante?.id;
   const subvariantes = producto.variantes.filter((otra) => varianteId && otra.variante_id === varianteId);
-  const variante = variantes.find((otra) => otra.id === varianteId);
-  const subvariante = subvariantes.find((otra) => otra.id === subvarianteId);
+  const subvariante = subvariantes.find((otra) => otra.id === subvarianteElegida);
+  const subvarianteId = subvariante?.id;
   // Lo que se agrega: la subvariante si la variante tiene, o la variante.
   const elegida = subvariantes.length ? subvarianteId : varianteId;
   // Precios de lo que todavía se puede agregar: las opciones que caben en lo elegido.

@@ -50,7 +50,8 @@ function textoVariantes(variantes: { id: number; nombre: string; variante_id: nu
     .join(" · ");
 }
 
-export type SearchParams = Promise<{ pagina?: Dato; nombre?: Dato; orden?: Dato }>;
+// mercado_pago: "error" cuando el dueño vuelve de Mercado Pago sin conectarlo.
+export type SearchParams = Promise<{ pagina?: Dato; nombre?: Dato; orden?: Dato; mercado_pago?: Dato }>;
 
 // categorias: las de la tienda, para el diálogo de editar.
 export async function TablaProductos({

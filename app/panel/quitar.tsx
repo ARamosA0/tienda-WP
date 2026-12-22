@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, useTransition } from "react";
+import { useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { sesionTerminada } from "@/lib/supabase/navegador";
 import { recargar } from "./acciones";
 
@@ -21,6 +21,11 @@ export function Quitar({
 }) {
   const idTitulo = useId();
   const dialogo = useRef<HTMLDialogElement>(null);
+  // Next conserva el panel oculto al salir, y al volver el diálogo ya no sería modal.
+  useLayoutEffect(() => {
+    const elemento = dialogo.current;
+    return () => elemento?.close();
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [quitando, startTransition] = useTransition();
 

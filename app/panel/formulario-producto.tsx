@@ -1,8 +1,8 @@
 "use client";
 
-import { useId, useRef, useState, useTransition, type FormEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import type { Producto } from "@/app/[tienda]/catalogo";
+import type { Producto } from "@/lib/carrito";
 import { Campo } from "@/components/campo";
 import { errorDeMonto } from "@/lib/descuento";
 import { errorDePrecio } from "@/lib/precio";
@@ -35,6 +35,11 @@ export function FormularioProducto({
   const idTitulo = useId();
   const router = useRouter();
   const dialogo = useRef<HTMLDialogElement>(null);
+  // Next conserva el panel oculto al salir, y al volver el diálogo ya no sería modal.
+  useLayoutEffect(() => {
+    const elemento = dialogo.current;
+    return () => elemento?.close();
+  }, []);
   // Ruta de la foto elegida si ya se subió: al intentar de nuevo no se sube otra copia.
   const fotoSubida = useRef<string>(null);
   // Rutas de las fotos de los intentos de agregar que fallaron: alguno pudo guardarse.
@@ -196,7 +201,8 @@ export function FormularioProducto({
               placeholder="35.50"
               defaultValue={producto && (producto.precio_centimos / 100).toFixed(2)}
             />
-            <CamposDescuento guardado={producto} />
+            {/* Empieza de nuevo después de reset(): el radio deshabilita las fechas, y reset() no las habilita. */}
+            <CamposDescuento key={vueltas} guardado={producto} />
             {categorias.length > 0 && (
               // Empieza de nuevo si cambian las categorías guardadas del producto.
               <fieldset key={JSON.stringify(producto?.categorias)} className="flex flex-col gap-2">

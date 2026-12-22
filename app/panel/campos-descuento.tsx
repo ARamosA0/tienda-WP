@@ -43,6 +43,12 @@ export function CamposDescuento({ guardado }: { guardado?: DescuentoGuardado }) 
                 valor ===
                 (guardado?.descuento_porcentaje ? "porcentaje" : guardado?.descuento_centimos ? "monto" : "")
               }
+              // Sin descuento las fechas no se ven: deshabilitadas, una a medio escribir no bloquea Guardar.
+              onChange={(evento) => {
+                for (const nombre of ["descuento_desde", "descuento_hasta"]) {
+                  (evento.currentTarget.form!.elements.namedItem(nombre) as HTMLInputElement).disabled = !valor;
+                }
+              }}
               className="absolute inset-0 cursor-pointer appearance-none rounded-lg"
             />
             {nombre}

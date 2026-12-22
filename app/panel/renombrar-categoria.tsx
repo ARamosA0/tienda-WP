@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useId, useRef, useState } from "react";
+import { useActionState, useId, useLayoutEffect, useRef, useState } from "react";
 import { Campo } from "@/components/campo";
 import { avisoDeFalla } from "@/lib/supabase/navegador";
 import { renombrarCategoria } from "./acciones";
@@ -9,6 +9,11 @@ import { renombrarCategoria } from "./acciones";
 export function RenombrarCategoria({ id, nombre }: { id: number; nombre: string }) {
   const idTitulo = useId();
   const dialogo = useRef<HTMLDialogElement>(null);
+  // Next conserva el panel oculto al salir, y al volver el diálogo ya no sería modal.
+  useLayoutEffect(() => {
+    const elemento = dialogo.current;
+    return () => elemento?.close();
+  }, []);
   // Cada vez que se abre, el formulario empieza de nuevo, sin lo que quedó de la vez anterior.
   const [vez, setVez] = useState(0);
 
