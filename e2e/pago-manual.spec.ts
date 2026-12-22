@@ -32,7 +32,8 @@ test("el dueño guarda sus datos de pago manual, y al recargar siguen ahí; vac�
   await campo().fill(PAGO_MANUAL);
   await seccion(page).getByRole("button", { name: "Guardar pago manual" }).click();
   await expect(seccion(page).getByRole("status")).toHaveText("Guardado.");
-  await page.reload();
+  // Activa antes de escribir: al activarse, React volvería a poner lo guardado.
+  await page.reload({ waitUntil: "networkidle" });
   await expect(campo()).toHaveValue(PAGO_MANUAL);
 
   await campo().fill("  ");

@@ -38,6 +38,9 @@ async function autorizarEnMercadoPago(page: Page, codigo: string, vuelta?: (url:
     }
     return route.fulfill({ status: 302, headers: { location: destino.href } });
   });
+  // Con la página sin activar, el botón envía el formulario sin JavaScript: Mercado Pago llega por una
+  // redirección del servidor, que page.route no intercepta, y la prueba abriría el Mercado Pago real.
+  await page.waitForLoadState("networkidle");
   return abierta;
 }
 
@@ -104,6 +107,8 @@ test("si el dueño no autoriza, el código no sirve, o la vuelta no es de su int
     }],
   ];
   for (const [caso, vuelta] of casos) {
+    // Desde el panel sin el aviso: así la dirección con el aviso es la de este caso, no la del anterior.
+    await page.goto("/panel");
     await page.unrouteAll();
     await autorizarEnMercadoPago(page, mp.codigo, vuelta);
     await page.getByRole("button", { name: "Conectar Mercado Pago" }).click();
